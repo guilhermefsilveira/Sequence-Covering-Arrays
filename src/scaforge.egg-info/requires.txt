@@ -1,0 +1,17 @@
+numpy>=1.26
+pydantic>=2.0
+click>=8.0
+rich>=13.0
+PyYAML>=6.0
+
+[dev]
+pytest>=8.0
+hypothesis>=6.0
+pytest-cov>=4.0
+ruff>=0.4
+
+[numba]
+numba>=0.59
+
+[sat]
+python-sat>=0.1.8

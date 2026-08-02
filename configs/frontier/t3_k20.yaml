@@ -1,0 +1,10 @@
+t: 3
+k: 20
+N: 12
+algorithm: anneal
+budget_seconds: 1800
+seed: 42
+num_greedy_candidates: 100
+T_init: 1.0
+cooling_rate: 0.99995
+workers: 1

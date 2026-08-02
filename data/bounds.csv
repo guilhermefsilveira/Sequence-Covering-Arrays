@@ -1,0 +1,6 @@
+t,k,best_upper_bound,lower_bound,source_title,source_year,doi_or_url,verified_on,status,notes
+1,2,1,1,trivial,2024,,2024-01-01,known,single row covers all 1-tuples
+2,3,2,2,trivial,2024,,2024-01-01,known,identity + reverse
+3,4,6,6,theoretical lower bound,2024,,2024-01-01,known,SCAN(3 k) >= 3! = 6
+3,10,9,,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,example from 2022 paper
+4,10,47,,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,example from 2022 paper

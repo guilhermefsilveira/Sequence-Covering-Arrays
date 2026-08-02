@@ -1,0 +1,23 @@
+# Benchmark suite: reproduces known literature instances
+instances:
+  - t: 3
+    k: 4
+    N: 6
+    algorithm: anneal
+    budget_seconds: 60
+    seed: 42
+    num_greedy_candidates: 50
+    T_init: 1.0
+    cooling_rate: 0.9999
+    workers: 1
+
+  - t: 2
+    k: 10
+    N: 4
+    algorithm: anneal
+    budget_seconds: 30
+    seed: 1
+    num_greedy_candidates: 50
+    T_init: 1.0
+    cooling_rate: 0.9999
+    workers: 1

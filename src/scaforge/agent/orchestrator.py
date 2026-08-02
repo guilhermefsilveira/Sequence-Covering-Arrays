@@ -1,0 +1,156 @@
+"""
+Campaign orchestrator: runs a sequence of N-reduction attempts.
+
+For each N starting from start_N:
+  1. Construct an initial SCA(N; t, k) using greedy + SA.
+  2. Verify it.
+  3. Attempt destroy-and-repair to find SCA(N-1; t, k).
+  4. If found, continue with N-1; otherwise stop.
+"""
+from __future__ import annotations
+import json
+import time
+import platform
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
+import numpy as np
+
+from ..coverage import full_recompute
+from ..verifier_reference import verify_sca as ref_verify
+from ..verifier_fast import verify_sca_fast
+from ..witness import make_witness
+from ..bounds import update_bound
+from .experiment_schema import ExperimentResult
+from .leaderboard import LeaderboardEntry, update_leaderboard
+from ..search.greedy import greedy_construct
+from ..search.simulated_annealing import simulated_annealing
+from ..search.destroy_repair import destroy_repair
+
+_RESULTS_FILE = (
+    Path(__file__).parent.parent.parent.parent / "experiments" / "results.jsonl"
+)
+_WITNESSES_DIR = (
+    Path(__file__).parent.parent.parent.parent / "witnesses"
+)
+
+
+def _log_result(result: ExperimentResult) -> None:
+    _RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(_RESULTS_FILE, "a", encoding="utf-8") as f:
+        f.write(result.model_dump_json() + "\n")
+
+
+def run_campaign(
+    t: int,
+    k: int,
+    start_N: int,
+    budget_per_N: float = 300.0,
+    workers: int = 1,
+    base_seed: int = 42,
+    verbose: bool = True,
+) -> None:
+    rng = np.random.default_rng(base_seed)
+    N = start_N
+
+    def _log(msg: str) -> None:
+        if verbose:
+            print(f"[campaign] {msg}")
+
+    _log(f"Starting campaign t={t} k={k} starting N={N}")
+
+    while True:
+        t0 = time.perf_counter()
+        seed = int(rng.integers(2**31))
+
+        # Phase 1: Build initial valid SCA(N; t, k)
+        _log(f"N={N}: greedy init...")
+        init = greedy_construct(t, k, N, np.random.default_rng(seed))
+        if init.uncovered_count > 0:
+            _log(f"N={N}: greedy left {init.uncovered_count} uncovered, running SA...")
+            init = simulated_annealing(
+                init, budget_seconds=budget_per_N * 0.4, seed=seed
+            )
+
+        if init.uncovered_count != 0:
+            _log(f"N={N}: could not build valid SCA, stopping campaign.")
+            break
+
+        _log(f"N={N}: valid SCA found in {time.perf_counter()-t0:.1f}s")
+
+        # Phase 2: Fast + reference verification
+        fast_result = verify_sca_fast(init.rows.tolist(), t, k)
+        ref_result = ref_verify(init.rows.tolist(), t, k)
+        assert fast_result.is_valid and ref_result.is_valid, (
+            "Verifier mismatch after construction!"
+        )
+
+        # Save witness
+        witness = make_witness(
+            init.rows, t, k, seed=seed,
+            notes=f"campaign valid construction N={N}",
+        )
+        witness_dir = _WITNESSES_DIR / "verified"
+        witness_dir.mkdir(parents=True, exist_ok=True)
+        witness_path = witness_dir / f"SCA_{N}_{t}_{k}_{seed}.json"
+        witness.save(str(witness_path))
+
+        result = ExperimentResult(
+            t=t, k=k, N=N, algorithm="greedy+sa", seed=seed,
+            budget_seconds=budget_per_N,
+            runtime_seconds=time.perf_counter() - t0,
+            best_uncovered=0, best_singletons=init.singleton_count,
+            verified=True, witness_path=str(witness_path),
+            witness_sha256=witness.canonical_hash(),
+        )
+        _log_result(result)
+        update_leaderboard(LeaderboardEntry(
+            t=t, k=k, N=N, best_uncovered=0,
+            best_singletons=init.singleton_count,
+            algorithm="greedy+sa", seed=seed,
+            run_id=result.run_id, verified=True,
+            witness_path=str(witness_path),
+            timestamp_utc=result.timestamp_utc,
+        ))
+
+        # Phase 3: Attempt N-1
+        _log(f"N={N}: attempting destroy-and-repair for N={N-1}...")
+        t1 = time.perf_counter()
+        dr_result = destroy_repair(
+            init,
+            budget_seconds=budget_per_N * 0.6,
+            seed=int(rng.integers(2**31)),
+        )
+
+        dr_time = time.perf_counter() - t1
+
+        if dr_result.uncovered_count == 0:
+            _log(
+                f"N={N-1}: VALID SCA found! "
+                f"(destroy+repair, {dr_time:.1f}s) — candidate_record"
+            )
+            # Verify
+            fast_dr = verify_sca_fast(dr_result.rows.tolist(), t, k)
+            ref_dr = ref_verify(dr_result.rows.tolist(), t, k)
+            assert fast_dr.is_valid and ref_dr.is_valid
+
+            w2 = make_witness(
+                dr_result.rows, t, k, seed=seed,
+                notes=f"candidate_record N={N-1}",
+            )
+            cand_dir = _WITNESSES_DIR / "candidate_records"
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            cand_path = cand_dir / f"SCA_{N-1}_{t}_{k}_{seed}.json"
+            w2.save(str(cand_path))
+            update_bound(t, k, N - 1, status="candidate_record",
+                         notes=f"SCAForge destroy_repair {datetime.now(timezone.utc).date()}")
+            _log(f"Witness saved: {cand_path}")
+            _log(f"SHA-256: {w2.canonical_hash()}")
+            N -= 1
+        else:
+            _log(
+                f"N={N-1}: could not improve "
+                f"(best_uncovered={dr_result.uncovered_count}). "
+                "Stopping campaign."
+            )
+            break
