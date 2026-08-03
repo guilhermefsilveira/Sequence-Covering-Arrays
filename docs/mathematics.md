@@ -1,5 +1,30 @@
 # Mathematics
 
+This document is the authoritative mathematical reference for SCAForge.
+All claims used in the code are stated and proved here.
+
+---
+
+## Worked Example
+
+Before the formal definitions, here is a concrete `SCA(2; 2, 3)`.
+
+We have `k = 3` symbols `{0, 1, 2}` and strength `t = 2`.
+The 6 ordered pairs that must be covered are:
+`(0,1)`, `(1,0)`, `(0,2)`, `(2,0)`, `(1,2)`, `(2,1)`.
+
+A pair `(a,b)` is *covered by* a permutation if `a` appears to the left of `b`.
+
+```
+Row 0:  0  1  2    covers (0,1), (0,2), (1,2)   ← left-to-right order
+Row 1:  2  1  0    covers (2,1), (2,0), (1,0)
+```
+
+All 6 pairs appear — so these 2 rows form a valid `SCA(2; 2, 3)`.  
+Since 2 rows < 3 symbols, this is also optimal: `SCAN(2, 3) = 2`.
+
+---
+
 ## Definitions
 
 ### Sequence Covering Array

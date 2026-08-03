@@ -25,6 +25,7 @@ dev = [
 ]
 sat = ["python-sat>=0.1.8"]
 numba = ["numba>=0.59"]
+ui = ["gradio>=4.0", "matplotlib>=3.8"]
 
 [project.scripts]
 scaforge = "scaforge.cli:cli"

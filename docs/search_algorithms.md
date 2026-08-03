@@ -1,5 +1,25 @@
 # Search Algorithms
 
+This document explains every search algorithm in `src/scaforge/search/`.
+All algorithms operate on an `SCAState` object (see `model.py`) and use
+differential evaluation via `coverage.delta_for_swap` for the inner loop.
+
+## Overview
+
+The overall search strategy is:
+
+```
+Greedy init  →  Simulated Annealing  →  Verify  →  Destroy & Repair  →  N-1?
+```
+
+1. **Greedy** builds a valid-or-near-valid starting point quickly.
+2. **SA** improves it until `uncovered_count = 0` (a valid SCA is found).
+3. **Destroy & Repair** tries to find a valid `SCA(N-1; t, k)` by deleting
+   the least-useful row and repairing with SA.  If it succeeds, we repeat
+   with `N-1` — this is how we improve the upper bound.
+
+---
+
 ## Objective
 
 For fixed (N, t, k), minimise:

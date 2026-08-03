@@ -205,6 +205,48 @@ def campaign(t_val: int, k_val: int, start_n: int, workers: int, budget: float, 
 
 
 # ---------------------------------------------------------------------------
+# scaforge auto
+# ---------------------------------------------------------------------------
+
+@cli.command()
+@click.option("--budget", "budget_minutes", default=60.0, show_default=True, type=float,
+              help="Total time budget in minutes.")
+@click.option("--t-min", default=2, show_default=True, type=int)
+@click.option("--t-max", default=3, show_default=True, type=int)
+@click.option("--k-min", default=4, show_default=True, type=int)
+@click.option("--k-max", default=10, show_default=True, type=int)
+@click.option("--strategy", default="breadth", show_default=True,
+              type=click.Choice(["breadth", "depth", "priority"]),
+              help="breadth=equal time per pair, depth=full budget per pair, "
+                   "priority=more time for harder pairs.")
+@click.option("--seed", default=42, show_default=True, type=int)
+def auto(
+    budget_minutes: float,
+    t_min: int, t_max: int,
+    k_min: int, k_max: int,
+    strategy: str,
+    seed: int,
+) -> None:
+    """Run a self-scheduling experiment session within a time budget.
+
+    Automatically builds a job queue from the (t, k) grid, looks up
+    the best known starting N for each pair, allocates time, and runs
+    campaigns until the budget is exhausted.
+
+    Example: scaforge auto --budget 60 --t-min 2 --t-max 3 --k-min 4 --k-max 12
+    """
+    from .agent.auto_scheduler import run_auto
+    run_auto(
+        budget_minutes=budget_minutes,
+        t_min=t_min, t_max=t_max,
+        k_min=k_min, k_max=k_max,
+        strategy=strategy,
+        base_seed=seed,
+        on_event=_print,
+    )
+
+
+# ---------------------------------------------------------------------------
 # scaforge benchmark
 # ---------------------------------------------------------------------------
 
@@ -314,6 +356,26 @@ def witness_canonicalize(witness_file: str, output: str | None) -> None:
         wc.rows = w.canonical_rows()
         wc.save(output)
         _print(f"Canonical witness saved to {output}")
+
+
+# ---------------------------------------------------------------------------
+# scaforge dashboard
+# ---------------------------------------------------------------------------
+
+@cli.command()
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", default=7860, show_default=True, type=int)
+@click.option("--no-browser", is_flag=True, help="Don't open browser automatically.")
+def dashboard(host: str, port: int, no_browser: bool) -> None:
+    """Launch the SCAForge web dashboard."""
+    try:
+        import gradio as gr
+        from .dashboard import build_app
+    except ImportError as exc:
+        _print(f"[red]Dashboard requires gradio and matplotlib: pip install gradio matplotlib[/red]" if _RICH else f"Error: {exc}")
+        raise SystemExit(1) from exc
+    app = build_app()
+    app.launch(server_name=host, server_port=port, inbrowser=not no_browser, theme=gr.themes.Soft())
 
 
 # ---------------------------------------------------------------------------
