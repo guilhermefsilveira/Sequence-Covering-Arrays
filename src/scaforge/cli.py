@@ -144,6 +144,211 @@ def construct(
 
 
 # ---------------------------------------------------------------------------
+# scaforge group-orbit
+# ---------------------------------------------------------------------------
+
+@cli.command("group-orbit")
+@click.option("--t", "t_val", required=True, type=int)
+@click.option("--k", "k_val", required=True, type=int)
+@click.option("--N", "n_val", required=True, type=int,
+              help="Target number of rows (must be divisible by group order).")
+@click.option("--budget", default=60.0, show_default=True, type=float,
+              help="Wall-clock budget in seconds.")
+@click.option("--output", "-o", default=None)
+@click.option("--verbose", is_flag=True)
+def group_orbit_cmd(
+    t_val: int, k_val: int, n_val: int, budget: float,
+    output: str | None, verbose: bool
+) -> None:
+    """Search for SCA(N; t, k) using group-orbit constructions (symmetry ladder).
+
+    Tries groups of order 8, 4, 2 (for k=8) — smaller groups mean fewer
+    seed rows.  Uses OR-Tools CP-SAT when available for exact set-cover;
+    falls back to backtracking DLX.
+
+    Example: scaforge group-orbit --t 4 --k 8 --N 40 --budget 120
+    """
+    from .search.group_orbit_search import group_orbit_search
+    from .witness import make_witness
+
+    t0 = time.perf_counter()
+    state = group_orbit_search(t_val, k_val, n_val, budget, verbose=verbose)
+    elapsed = time.perf_counter() - t0
+
+    if state is None or state.uncovered_count != 0:
+        _print("No valid group-orbit construction found within the budget.")
+        sys.exit(1)
+
+    _print(f"Valid SCA({state.N}; {t_val}, {k_val}) found in {elapsed:.1f}s")
+    if output:
+        w = make_witness(state.rows, t_val, k_val)
+        w.save(output)
+        _print(f"Witness saved to {output}  sha256={w.canonical_hash()}")
+    sys.exit(0)
+
+
+# ---------------------------------------------------------------------------
+# scaforge exact-repair
+# ---------------------------------------------------------------------------
+
+@cli.command("exact-repair")
+@click.argument("witness_file", type=click.Path(exists=True))
+@click.option("--budget", default=300.0, show_default=True, type=float,
+              help="Wall-clock budget in seconds.")
+@click.option("--max-delete", default=5, show_default=True, type=int,
+              help="Maximum number of rows to delete per repair attempt.")
+@click.option("--top-k", default=20, show_default=True, type=int,
+              help="Consider this many rows (lowest unique coverage) as deletion candidates. "
+                   "Use 0 to consider all rows.")
+@click.option("--output", "-o", default=None)
+@click.option("--verbose", is_flag=True)
+def exact_repair_cmd(
+    witness_file: str, budget: float, max_delete: int, top_k: int,
+    output: str | None, verbose: bool
+) -> None:
+    """Attempt to reduce a witness by one row using exact set-cover repair.
+
+    Deletes r rows, then solves an ILP to find r-1 replacement rows that
+    cover all newly-uncovered interactions.  Uses OR-Tools CP-SAT when
+    available; falls back to a greedy permutation search.
+
+    Example: scaforge exact-repair witness.json --budget 600 --output smaller.json
+    """
+    from .witness import Witness, make_witness
+    from .coverage import full_recompute
+    from .search.exact_repair import exact_repair
+
+    w = Witness.from_file(witness_file)
+    rows = np.array(w.rows, dtype=np.int64)
+    state = full_recompute(rows, w.t, w.k)
+
+    if state.uncovered_count != 0:
+        _print(f"[red]Witness is not valid ({state.uncovered_count} missing interactions)[/red]"
+               if _RICH else f"Witness is not valid.")
+        sys.exit(1)
+
+    _print(f"Starting: SCA({state.N}; {w.t}, {w.k})")
+    t0 = time.perf_counter()
+    top_k_actual = top_k if top_k > 0 else state.N
+    result = exact_repair(state, budget_seconds=budget, max_delete=max_delete,
+                          top_k_rows=top_k_actual, verbose=verbose)
+    elapsed = time.perf_counter() - t0
+
+    if result.N < state.N and result.uncovered_count == 0:
+        _print(f"Improved: SCA({result.N}; {w.t}, {w.k}) in {elapsed:.1f}s")
+        if output:
+            wr = make_witness(result.rows, w.t, w.k)
+            wr.save(output)
+            _print(f"Witness saved to {output}  sha256={wr.canonical_hash()}")
+        sys.exit(0)
+    else:
+        _print(f"No improvement found within {elapsed:.1f}s")
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# scaforge close-near-miss
+# ---------------------------------------------------------------------------
+
+@cli.command("close-near-miss")
+@click.argument("witness_file", type=click.Path(exists=True))
+@click.option("--output", "-o", default=None)
+@click.option("--verbose", is_flag=True)
+def close_near_miss_cmd(witness_file: str, output: str | None, verbose: bool) -> None:
+    """Try to close a near-miss (invalid SCA) with 1 or 2 row replacements.
+
+    Reads an invalid witness (uncovered_count > 0) and searches for a single-row
+    (or pair) substitution that simultaneously covers all missing interactions
+    and all interactions uniquely covered by the replaced row(s).  Uses exact
+    topological-sort — no external solvers needed.
+
+    Example: scaforge close-near-miss near_miss.json --output closed.json
+    """
+    from .witness import Witness, make_witness
+    from .coverage import full_recompute
+    from .search.exact_repair import close_near_miss
+
+    w = Witness.from_file(witness_file)
+    rows = np.array(w.rows, dtype=np.int64)
+    state = full_recompute(rows, w.t, w.k)
+
+    if state.uncovered_count == 0:
+        _print("Witness is already valid — nothing to close.")
+        return
+
+    _print(f"Near-miss: SCA({state.N}; {w.t}, {w.k}), "
+           f"uncovered={state.uncovered_count}")
+    t0 = time.perf_counter()
+    result = close_near_miss(state, w.t, w.k, verbose=verbose)
+    elapsed = time.perf_counter() - t0
+
+    if result is not None and result.uncovered_count == 0:
+        _print(f"Closed in {elapsed:.3f}s → valid SCA({result.N}; {w.t}, {w.k})")
+        if output:
+            wr = make_witness(result.rows, w.t, w.k)
+            wr.save(output)
+            _print(f"Witness saved to {output}  sha256={wr.canonical_hash()}")
+        sys.exit(0)
+    else:
+        _print(f"No closure found in {elapsed:.3f}s")
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# scaforge set-cover
+# ---------------------------------------------------------------------------
+
+@cli.command("set-cover")
+@click.option("--t", "t_val", required=True, type=int)
+@click.option("--k", "k_val", required=True, type=int)
+@click.option("--upper-bound", "upper_n", required=True, type=int,
+              help="Known upper bound on the optimal N.")
+@click.option("--budget", default=600.0, show_default=True, type=float,
+              help="Wall-clock budget in seconds.")
+@click.option("--warm-start", "warm_file", default=None, type=click.Path(exists=True),
+              help="Existing valid witness to use as a CP-SAT warm start.")
+@click.option("--output", "-o", default=None)
+@click.option("--verbose", is_flag=True)
+def set_cover_cmd(
+    t_val: int, k_val: int, upper_n: int, budget: float,
+    warm_file: str | None, output: str | None, verbose: bool
+) -> None:
+    """Solve SCA(N; t, k) directly as a minimum set-cover ILP over all k! permutations.
+
+    Requires OR-Tools (pip install ortools).  For t=4, k=8 this is 40 320
+    Boolean variables and 1 680 coverage constraints — tractable for CP-SAT.
+
+    Example: scaforge set-cover --t 4 --k 8 --upper-bound 41 --budget 3600
+    """
+    from .search.set_cover_ilp import set_cover_ilp
+    from .coverage import full_recompute
+    from .witness import Witness, make_witness
+
+    warm_state = None
+    if warm_file:
+        w0 = Witness.from_file(warm_file)
+        warm_state = full_recompute(np.array(w0.rows, dtype=np.int64), w0.t, w0.k)
+
+    t0 = time.perf_counter()
+    state = set_cover_ilp(
+        t_val, k_val, upper_n, budget,
+        warm_start_state=warm_state, verbose=verbose
+    )
+    elapsed = time.perf_counter() - t0
+
+    if state is None:
+        _print(f"No solution found within {elapsed:.1f}s")
+        sys.exit(1)
+
+    _print(f"Found SCA({state.N}; {t_val}, {k_val}) in {elapsed:.1f}s")
+    if output:
+        w = make_witness(state.rows, t_val, k_val)
+        w.save(output)
+        _print(f"Witness saved to {output}  sha256={w.canonical_hash()}")
+    sys.exit(0)
+
+
+# ---------------------------------------------------------------------------
 # scaforge search
 # ---------------------------------------------------------------------------
 

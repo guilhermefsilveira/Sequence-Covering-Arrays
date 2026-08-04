@@ -77,15 +77,21 @@ def _fallback_start_N(t: int, k: int) -> int:
 
 
 def _lookup_bounds(t_min: int, t_max: int, k_min: int, k_max: int) -> dict[tuple[int, int], int]:
-    """Return best known start_N for each (t, k) in the grid."""
+    """Return best known start_N for each (t, k) in the grid, skipping exact pairs."""
     try:
         from ..bounds import load_bounds
-        entries = {(e.t, e.k): e.best_upper_bound for e in load_bounds()}
+        all_entries = load_bounds()
+        # exact status means UB==LB (solved) — nothing to improve
+        exact_pairs = {(e.t, e.k) for e in all_entries if e.status == "exact"}
+        entries = {(e.t, e.k): e.best_upper_bound for e in all_entries}
     except Exception:
+        exact_pairs: set[tuple[int, int]] = set()
         entries = {}
     result: dict[tuple[int, int], int] = {}
     for t in range(t_min, t_max + 1):
         for k in range(max(t + 1, k_min), k_max + 1):
+            if (t, k) in exact_pairs:
+                continue
             result[(t, k)] = entries.get((t, k), _fallback_start_N(t, k))
     return result
 
@@ -249,33 +255,20 @@ def run_auto(
         best_N = job.start_N
         record = False
 
-        try:
-            run_campaign(
-                t=job.t,
-                k=job.k,
-                start_N=job.start_N,
-                budget_per_N=effective_budget,
-                workers=1,
-                base_seed=seed,
-                verbose=False,
-                _on_event=lambda msg: _emit(f"    {msg}"),
-                _on_record=lambda new_N: (
-                    setattr(job, "_best_N", new_N),   # capture side-effect
-                ),
-            )
-        except TypeError:
-            # Older orchestrator without _on_event / _on_record callbacks
-            run_campaign(
-                t=job.t,
-                k=job.k,
-                start_N=job.start_N,
-                budget_per_N=effective_budget,
-                workers=1,
-                base_seed=seed,
-                verbose=True,
-            )
+        run_campaign(
+            t=job.t,
+            k=job.k,
+            start_N=job.start_N,
+            budget_per_N=effective_budget,
+            workers=1,
+            base_seed=seed,
+            verbose=False,
+            _on_event=lambda msg: _emit(f"    {msg}"),
+            _on_record=lambda new_N: setattr(job, "_best_N", new_N),
+        )
 
-        # Read best N from leaderboard for this (t, k)
+        # Derive validity and best N from the leaderboard (ground truth)
+        valid = False
         try:
             from ..agent.leaderboard import load_leaderboard
             lb_entries = [
@@ -285,17 +278,18 @@ def run_auto(
             if lb_entries:
                 best_N = min(e.N for e in lb_entries)
                 record = best_N < job.start_N
+                valid = True
         except Exception:
             pass
 
         runtime = time.perf_counter() - job_start
-        status = "🏆 NEW RECORD" if record else "✅ valid"
+        status = "🔎 Potential improvement" if record else ("✅ Valid construction" if valid else "⚠️ no verified result")
         _emit(
             f"    → best N={best_N} ({status}, {runtime/60:.1f} min)"
         )
         results.append(AutoResult(
             t=job.t, k=job.k,
-            best_N=best_N, valid=True, record=record,
+            best_N=best_N, valid=valid, record=record,
             runtime_seconds=runtime,
         ))
 

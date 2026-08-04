@@ -14,6 +14,7 @@ import platform
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
+from typing import Callable
 import numpy as np
 
 from ..coverage import full_recompute
@@ -49,6 +50,8 @@ def run_campaign(
     workers: int = 1,
     base_seed: int = 42,
     verbose: bool = True,
+    _on_event: Callable[[str], None] | None = None,
+    _on_record: Callable[[int], None] | None = None,
 ) -> None:
     rng = np.random.default_rng(base_seed)
     N = start_N
@@ -56,6 +59,8 @@ def run_campaign(
     def _log(msg: str) -> None:
         if verbose:
             print(f"[campaign] {msg}")
+        if _on_event:
+            _on_event(msg)
 
     _log(f"Starting campaign t={t} k={k} starting N={N}")
 
@@ -142,8 +147,10 @@ def run_campaign(
             cand_dir.mkdir(parents=True, exist_ok=True)
             cand_path = cand_dir / f"SCA_{N-1}_{t}_{k}_{seed}.json"
             w2.save(str(cand_path))
-            update_bound(t, k, N - 1, status="candidate_record",
+            update_bound(t, k, N - 1, status="↓ New internal best",
                          notes=f"SCAForge destroy_repair {datetime.now(timezone.utc).date()}")
+            if _on_record:
+                _on_record(N - 1)
             _log(f"Witness saved: {cand_path}")
             _log(f"SHA-256: {w2.canonical_hash()}")
             N -= 1

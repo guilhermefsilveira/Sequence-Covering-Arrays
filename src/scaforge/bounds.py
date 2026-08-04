@@ -93,15 +93,18 @@ def get_bound(
 def update_bound(
     t: int, k: int, new_N: int,
     source_title: str = "SCAForge",
-    status: str = "candidate_record",
+    status: str = "↓ New internal best",
     notes: str = "",
     path: Path = _DEFAULT_BOUNDS_PATH,
 ) -> None:
-    """Add or update a bound. Never decreases a stored bound automatically."""
+    """Add or update a bound. Never overwrites literature-verified entries."""
     entries = load_bounds(path)
     today = date.today().isoformat()
     for e in entries:
         if e.t == t and e.k == k:
+            # exact and known entries are read-only — the bound is proven tight
+            if e.status in ("known", "exact"):
+                return
             if new_N < e.best_upper_bound:
                 e.best_upper_bound = new_N
                 e.source_title = source_title

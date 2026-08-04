@@ -94,6 +94,30 @@ def test_fast_agrees_with_reference(t: int, k: int, data) -> None:
     assert fast.missing_count == ref.missing_count
 
 
+@settings(max_examples=60, deadline=None)
+@given(
+    t=st.just(4),
+    k=st.integers(4, 6),
+    data=st.data(),
+)
+def test_fast_agrees_with_reference_t4(t: int, k: int, data) -> None:
+    """Verifier agreement for t=4 — critical for the (4,6+) frontier."""
+    N = data.draw(st.integers(1, 5))
+    rows = [data.draw(st.permutations(list(range(k)))) for _ in range(N)]
+    rows = [list(r) for r in rows]
+
+    ref = ref_verify(rows, t=t, k=k)
+    fast = verify_sca_fast(rows, t=t, k=k)
+
+    assert fast.is_valid == ref.is_valid, (
+        f"Disagreement for t={t}, k={k}, N={N}\n"
+        f"rows={rows}\n"
+        f"ref.is_valid={ref.is_valid}, fast.is_valid={fast.is_valid}\n"
+        f"ref.missing_count={ref.missing_count}, fast.missing_count={fast.missing_count}"
+    )
+    assert fast.missing_count == ref.missing_count
+
+
 @settings(max_examples=100, deadline=None)
 @given(
     t=st.integers(2, 3),

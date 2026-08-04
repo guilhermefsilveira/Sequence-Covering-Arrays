@@ -10,16 +10,20 @@ t,k,best_upper_bound,lower_bound,source_title,source_year,doi_or_url,verified_on
 2,10,2,2,trivial,2024,,2024-01-01,known,identity + reverse; SCAN(2 k)=2 for all k>=2
 3,3,6,6,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(3 3)=3!=6 exact; trivially all 6 permutations of 3 symbols
 3,4,6,6,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(3 4)=3!=6 exact; Levenshtein proved SCAN(t t+1)=t! for all t
-3,5,7,6,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal 2026-08-02; gap above 3!=6 lower bound
-3,6,8,6,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal 2026-08-02; gap above 3!=6 lower bound
-3,7,8,6,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal 2026-08-02; gap above 3!=6 lower bound
-3,8,9,6,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal 2026-08-02; gap above 3!=6 lower bound
-3,9,9,6,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,derived: SCAN(3 10)<=9 (Torres-Jimenez 2022) implies SCAN(3 9)<=9 by subarray restriction
-3,10,9,6,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,best known upper bound from 2022 paper
+3,5,7,7,Chee et al. — Covering and packing for sequences,2013,,2026-08-03,known,SCAN(3 5)=7 exact; 7-row construction in Chee 2013; LB=7 from permutation-shattering (6 permutations of 5 symbols cannot shatter every triple)
+3,6,8,7,SCAForge,2026,,2026-08-03,internal_best,LB>=7 by monotonicity from SCAN(3 5)=7; UB=8 from SCAForge (not yet confirmed against literature)
+3,7,8,7,SCAForge,2026,,2026-08-03,internal_best,LB>=7 by monotonicity from SCAN(3 5)=7; UB=8 from SCAForge (not yet confirmed against literature)
+3,8,8,7,CP/Sugar exact SCA table,2012,,2026-08-03,known,SCAN(3 8)<=8 from 2012 computational table (same source gives k=5:7 k=6:8 k=7:8 k=8:8 k=9:9 k=10:9); LB>=7 by monotonicity; SCAForge benchmark target
+3,9,9,7,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-03,known,LB>=7 by monotonicity from SCAN(3 5)=7; derived: SCAN(3 10)<=9 implies SCAN(3 9)<=9 by subarray restriction
+3,10,9,7,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,best known upper bound from Torres-Jimenez 2022; LB>=7 by monotonicity from SCAN(3 5)=7
 4,4,24,24,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(4 4)=4!=24 exact; all permutations of 4 symbols
 4,5,24,24,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(4 5)=4!=24 exact; Levenshtein proved SCAN(t t+1)=t! for all t
-4,6,27,24,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal seed=42 budget=30s; lower=4!=24
-4,7,38,26,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal seed=42 budget=120s; lower=26 from Gentle-Horsley-Wanless 2024 (arXiv:2411.17145)
-4,8,43,24,SCAForge,2026,,2026-08-02,candidate_record,SCAForge anneal seed=42 budget=120s; lower=4!=24
-4,9,47,24,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,derived: SCAN(4 10)<=47 (Torres-Jimenez 2022) implies SCAN(4 9)<=47 by subarray restriction
-4,10,47,24,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-02,known,best known upper bound from 2022 paper; lower=4!=24
+4,6,24,24,Excess coverage arrays and Levenshtein's conjecture,2025,10.1007/s10623-025-01722-9,2026-08-03,known,SCAN(4 6)=24 exact; Mathon-Tran van Trung 24-row construction; sole known exception to Levenshtein conjecture (Gentle-Horsley-Wanless DCC 2025)
+4,7,36,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats pre-2022 benchmark of 38; LB=26 from Gentle-Horsley-Wanless DCC 2025 (10.1007/s10623-025-01722-9); novelty check vs Torres-Jimenez 2022 and Koelbing 2023 required
+4,8,41,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats pre-2022 benchmark of 47; LB>=26 by monotonicity; novelty check vs Torres-Jimenez 2022 required
+4,9,46,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats known 47 (subarray restriction from Torres-Jimenez 2022); novelty check required
+4,10,47,26,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-03,known,best known upper bound from Torres-Jimenez 2022; LB>=26 by monotonicity from SCAN(4 7)>=26
+5,6,120,120,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-04,exact,SCAN(5 6)=5!=120 exact; Levenshtein proved SCAN(t t+1)=t! for all t
+5,6,125,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04
+5,7,181,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04
+5,8,233,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04

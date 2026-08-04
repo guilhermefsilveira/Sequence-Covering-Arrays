@@ -173,6 +173,59 @@ def get_leaderboard() -> pd.DataFrame:
 # Tab: Known Bounds
 # ---------------------------------------------------------------------------
 
+def _plot_bounds(df: pd.DataFrame) -> "matplotlib.figure.Figure":
+    """Upper bound + lower bound vs k, one curve per t value."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.patches as mpatches
+
+    if df is None or df.empty:
+        fig, ax = plt.subplots()
+        ax.text(0.5, 0.5, "Sem dados", ha="center", va="center")
+        return fig
+
+    palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
+    t_values = sorted(df["t"].unique())
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    ax.set_xlabel("k  (number of symbols)", fontsize=11)
+    ax.set_ylabel("SCAN(t, k)", fontsize=11)
+    ax.set_title("Bounds para Sequence Covering Arrays", fontsize=13)
+    ax.grid(True, linestyle="--", alpha=0.4)
+
+    legend_handles = []
+    for i, t in enumerate(t_values):
+        color = palette[i % len(palette)]
+        sub = df[df["t"] == t].sort_values("k")
+        ks = sub["k"].tolist()
+
+        def _to_num(v: object) -> float:
+            try:
+                return float(v)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                return float("nan")
+
+        ubs = [_to_num(v) for v in sub["upper_bound"].tolist()]
+        lbs = [_to_num(v) for v in sub["lower_bound"].tolist()]
+
+        ax.plot(ks, ubs, "o-", color=color, linewidth=2, label=f"t={t} UB")
+        ax.plot(ks, lbs, "s--", color=color, linewidth=1.2, alpha=0.6)
+        ax.fill_between(ks, lbs, ubs, alpha=0.12, color=color)
+        legend_handles.append(
+            mpatches.Patch(color=color, label=f"t = {t}  (——UB  - -LB)")
+        )
+
+    ax.legend(handles=legend_handles, fontsize=9)
+    fig.tight_layout()
+    return fig
+
+
+def _get_bounds_with_plot() -> "tuple[pd.DataFrame, matplotlib.figure.Figure]":
+    df = get_bounds()
+    return df, _plot_bounds(df)
+
+
 def get_bounds() -> pd.DataFrame:
     from scaforge.bounds import load_bounds
     entries = load_bounds()
@@ -198,6 +251,23 @@ def get_bounds() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Tab: Auto Experiment
 # ---------------------------------------------------------------------------
+
+def _suggest_promising_params() -> tuple[int, int, int, int, str]:
+    """Return (t_min, t_max, k_min, k_max, strategy) targeting the pairs with the largest open gaps."""
+    from scaforge.bounds import load_bounds
+    entries = load_bounds()
+    open_gaps = [
+        (e.best_upper_bound - e.lower_bound, e.t, e.k)
+        for e in entries
+        if e.lower_bound is not None and e.best_upper_bound - e.lower_bound > 0
+    ]
+    if not open_gaps:
+        return 3, 4, 5, 10, "priority"
+    open_gaps.sort(reverse=True)
+    t_vals = [t for _, t, _ in open_gaps]
+    k_vals = [k for _, _, k in open_gaps]
+    return int(min(t_vals)), int(max(t_vals)), int(min(k_vals)), int(max(k_vals)), "priority"
+
 
 def run_auto_streaming(
     budget_minutes: float,
@@ -243,12 +313,98 @@ def run_auto_streaming(
         {
             "t": r.t, "k": r.k,
             "best_N": r.best_N,
-            "record": "🏆" if r.record else "—",
+            "status": "🔎 Potential improvement" if r.record else ("✅ Valid construction" if r.valid else "⚠️ no result"),
             "runtime_min": f"{r.runtime_seconds/60:.1f}",
         }
         for r in final_results
     ]) if final_results else pd.DataFrame()
     yield "\n".join(log_lines), df
+
+
+def _bounds_select(evt: gr.SelectData) -> "tuple[str, str]":
+    """Return (info markdown, CLI command block) for the clicked bounds row."""
+    from scaforge.bounds import load_bounds
+    entries = load_bounds()
+    row_idx = evt.index[0]
+    if row_idx >= len(entries):
+        return "_Select a row in the table above._", ""
+
+    e = entries[row_idx]
+    lb_str = str(e.lower_bound) if e.lower_bound is not None else "?"
+    gap = (e.best_upper_bound - e.lower_bound) if e.lower_bound is not None else None
+
+    if e.status == "exact":
+        info = (
+            f"### SCA({e.best_upper_bound}; {e.t}, {e.k}) — **exact**\n"
+            f"LB = UB = {e.best_upper_bound}.  Bound is proven tight; no search needed."
+        )
+    else:
+        gap_note = f"  |  Gap = **{gap}**" if gap else ""
+        info = (
+            f"### SCA({e.best_upper_bound}; {e.t}, {e.k})\n"
+            f"UB = **{e.best_upper_bound}**  |  LB = {lb_str}{gap_note}  |  status: `{e.status}`\n\n"
+            f"Source: {e.source_title or '—'} ({e.source_year or '?'})"
+        )
+
+    cli = (
+        f"# 1. Build a witness for the current bound\n"
+        f"scaforge construct --t {e.t} --k {e.k} --N {e.best_upper_bound} "
+        f"--algorithm anneal --budget 60\n\n"
+        f"# 2. Try to find a smaller N (improvement campaign)\n"
+        f"scaforge campaign --t {e.t} --k {e.k} --start-N {e.best_upper_bound} --budget 300\n\n"
+        f"# 3. Verify a saved witness\n"
+        f"scaforge verify witnesses/verified/SCA_{{N}}_{e.t}_{e.k}_{{seed}}.json"
+    )
+    return info, cli
+
+
+def _leaderboard_select(evt: gr.SelectData) -> "tuple[str, str | None]":
+    """Return (detail markdown, witness file path) for the clicked leaderboard row."""
+    import json
+    from pathlib import Path
+    from scaforge.agent.leaderboard import load_leaderboard
+
+    entries = load_leaderboard()
+    row_idx = evt.index[0]
+    if not entries or row_idx >= len(entries):
+        return "_Select a row in the leaderboard above._", None
+
+    e = entries[row_idx]
+    status = "✅ Verified" if e.verified else "⚠️ Not verified"
+    detail = (
+        f"### SCA({e.N}; {e.t}, {e.k})\n"
+        f"| Field | Value |\n|---|---|\n"
+        f"| t | {e.t} |\n"
+        f"| k | {e.k} |\n"
+        f"| N | {e.N} |\n"
+        f"| Status | {status} |\n"
+        f"| Algorithm | `{e.algorithm}` |\n"
+        f"| Seed | `{e.seed}` |\n"
+        f"| Uncovered | {e.best_uncovered} |\n"
+        f"| Date | {e.timestamp_utc[:10] if e.timestamp_utc else '—'} |\n"
+    )
+
+    dl_path: str | None = None
+    wp = e.witness_path
+    if wp:
+        p = Path(wp)
+        if p.exists():
+            dl_path = str(p)
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                meta = data.get("metadata", {})
+                rows = data.get("rows", [])
+                detail += f"\n**File:** `{p.name}`"
+                if rows:
+                    detail += f"  ({len(rows)} rows × {len(rows[0])} columns)"
+                if meta.get("notes"):
+                    detail += f"\n\n**Notes:** {meta['notes']}"
+            except Exception:
+                pass
+        else:
+            detail += "\n\n_Witness file not found on disk._"
+
+    return detail, dl_path
 
 
 # ---------------------------------------------------------------------------
@@ -264,102 +420,66 @@ def build_app() -> gr.Blocks:
 
         with gr.Tabs():
 
-            # ── About ──────────────────────────────────────────────────────
-            with gr.Tab("📖 About"):
-                gr.Markdown("""
-## What is a Sequence Covering Array?
+            # ── Tabela de Bounds ───────────────────────────────────────────
+            with gr.Tab("📊 Bounds Table"):
+                gr.Markdown(
+                    "Known upper bounds for **SCAN(t, k)** — the minimum number of "
+                    "permutations needed to cover every ordering of every `t`-subset of `k` symbols.  \n"
+                    "**SCAForge** shows the best result found locally; "
+                    "**Literature** shows the best published bound."
+                )
+                with gr.Row():
+                    bounds_btn = gr.Button("↺ Refresh", variant="secondary", scale=0)
+                    lb_btn2 = gr.Button("↺ Refresh leaderboard", variant="secondary", scale=0)
+                with gr.Row():
+                    with gr.Column():
+                        gr.Markdown("#### Literature & known bounds")
+                        gr.Markdown(
+                            "<small>Click any row to see construction commands.</small>"
+                        )
+                        bounds_table = gr.Dataframe(interactive=False)
+                    with gr.Column():
+                        gr.Markdown("#### Best SCAForge results")
+                        gr.Markdown(
+                            "<small>Click any row to see details and download the witness.</small>"
+                        )
+                        lb_table = gr.Dataframe(interactive=False)
 
-Imagine you are testing software that reacts to events — button presses, network
-packets, sensor readings. Each event can happen in many orders. A **Sequence
-Covering Array** is the *smallest* set of test cases (permutations) that
-guarantees every possible ordering of every small group of `t` events appears
-at least once.
+                with gr.Row(visible=True):
+                    with gr.Column(scale=2):
+                        bounds_detail = gr.Markdown(
+                            "_Select a row in the bounds table above._"
+                        )
+                    with gr.Column(scale=2):
+                        bounds_cli = gr.Code(
+                            label="CLI commands",
+                            language="shell",
+                            interactive=False,
+                        )
 
-An **`SCA(N; t, k)`** is a set of `N` permutations of `k` symbols such that
-every ordered `t`-tuple of distinct symbols appears as a **subsequence** in at
-least one row.
+                with gr.Row(visible=True):
+                    with gr.Column(scale=2):
+                        lb_detail = gr.Markdown(
+                            "_Select a row in the leaderboard above._"
+                        )
+                    with gr.Column(scale=1):
+                        lb_download = gr.File(
+                            label="Download witness",
+                            interactive=False,
+                            visible=True,
+                        )
 
----
+                bounds_plot = gr.Plot(label="SCAN(t, k) vs k", show_label=False)
 
-## Key parameters
-
-| Parameter | Meaning | Typical range |
-|-----------|---------|---------------|
-| `k` | Number of symbols (events / items) | 3 – 20+ |
-| `t` | Strength — every ordering of every `t`-subset must appear | 2 – 4 |
-| `N` | Number of rows (permutations / test cases) | t! – hundreds |
-| `SCAN(t, k)` | Minimum possible `N` — the open research problem | — |
-
----
-
-## Worked example — SCA(2 ; 2, 3)
-
-With `k = 3` symbols and strength `t = 2`, there are **6 ordered pairs** to cover:
-`(0,1)`, `(1,0)`, `(0,2)`, `(2,0)`, `(1,2)`, `(2,1)`.
-
-A pair `(a, b)` is *covered* by a permutation if `a` appears **left of** `b`.
-
-```
-Row 0:  0  1  2    covers (0,1)  (0,2)  (1,2)
-Row 1:  2  1  0    covers (2,1)  (2,0)  (1,0)
-```
-
-All 6 pairs appear ✅ — so these 2 rows form a valid `SCA(2; 2, 3)`.  
-Since you can't cover all 6 pairs with just 1 row, **SCAN(2, 3) = 2**.
-
----
-
-## How the search works
-
-```
-1. GREEDY INIT     Build N rows, each time picking the permutation that
-                   covers the most still-uncovered interactions.
-
-2. SIMULATED       Swap two positions in one row at a time.  Accept
-   ANNEALING       improvements (and occasionally worse moves to escape
-                   local optima).  Uses fast differential evaluation.
-
-3. DESTROY &       Delete the least-useful row.  Repair the N-1 rows
-   REPAIR          with SA.  If valid, we found SCA(N-1; t, k)! Repeat.
-
-4. VERIFY          Two independent verifiers must both confirm the result.
-
-5. SAVE WITNESS    Store the proven construction as a signed JSON file.
-```
-
-The **Auto tab** wraps this loop across a whole grid of `(t, k)` pairs and
-allocates your time budget automatically.
-
----
-
-## Result status vocabulary
-
-| Status | Meaning |
-|--------|---------|
-| `valid_construction` | Both verifiers confirmed |
-| `internal_best` | Best N found by SCAForge for this (t, k) |
-| `candidate_record` | Smaller N than current bounds.csv entry |
-| `literature_checked_candidate` | Human confirmed no newer published result |
-| `new_upper_bound` | Use only in a paper, after supervisor review |
-
----
-
-## CLI quick reference
-
-```bash
-# Construct a single SCA
-scaforge construct --t 2 --k 5 --N 5 --algorithm anneal --budget 10
-
-# Let auto-scheduler fill a time budget across multiple (t,k) pairs
-scaforge auto --budget 30 --t-min 2 --t-max 3 --k-min 4 --k-max 10
-
-# Run a targeted campaign to try to reduce N
-scaforge campaign --t 3 --k 10 --start-N 9 --budget 300
-
-# Verify a saved witness file
-scaforge verify witnesses/verified/example.json --reference
-```
-""")
+                bounds_btn.click(
+                    _get_bounds_with_plot,
+                    outputs=[bounds_table, bounds_plot],
+                )
+                lb_btn2.click(get_leaderboard, outputs=lb_table)
+                bounds_table.select(_bounds_select, outputs=[bounds_detail, bounds_cli])
+                lb_table.select(_leaderboard_select, outputs=[lb_detail, lb_download])
+                demo.load(_get_bounds_with_plot, outputs=[bounds_table, bounds_plot])
+                demo.load(get_leaderboard, outputs=lb_table)
 
             # ── Construct ──────────────────────────────────────────────────
             with gr.Tab("🔨 Construct"):
@@ -391,8 +511,8 @@ scaforge verify witnesses/verified/example.json --reference
                     outputs=[c_summary, c_plot, c_rows],
                 )
 
-            # ── Verify & Analyze ───────────────────────────────────────────
-            with gr.Tab("🔍 Verify & Analyze"):
+            # ── Verify ────────────────────────────────────────────────────
+            with gr.Tab("🔍 Verify"):
                 gr.Markdown(
                     "Upload a witness `.json` file to verify correctness "
                     "and inspect structural statistics."
@@ -405,7 +525,7 @@ scaforge verify witnesses/verified/example.json --reference
                         v_ref = gr.Checkbox(
                             label="Use reference verifier (authoritative, slower)"
                         )
-                        v_btn = gr.Button("Verify & Analyze", variant="primary")
+                        v_btn = gr.Button("Verify & Analyse", variant="primary")
                     with gr.Column(scale=3):
                         v_summary = gr.Markdown()
                         v_plot = gr.Plot(label="Analysis plots")
@@ -417,27 +537,12 @@ scaforge verify witnesses/verified/example.json --reference
                     outputs=[v_summary, v_plot, v_rows],
                 )
 
-            # ── Leaderboard ────────────────────────────────────────────────
-            with gr.Tab("🏆 Leaderboard"):
-                gr.Markdown("Best results found by SCAForge per `(t, k, N)` triple.")
-                lb_btn = gr.Button("Refresh", variant="secondary")
-                lb_table = gr.Dataframe(interactive=False)
-                lb_btn.click(get_leaderboard, outputs=lb_table)
-                demo.load(get_leaderboard, outputs=lb_table)
-
-            # ── Known Bounds ───────────────────────────────────────────────
-            with gr.Tab("📊 Known Bounds"):
-                gr.Markdown("Published upper bounds for `SCAN(t, k)` from `data/bounds.csv`.")
-                bounds_btn = gr.Button("Refresh", variant="secondary")
-                bounds_table = gr.Dataframe(interactive=False)
-                bounds_btn.click(get_bounds, outputs=bounds_table)
-                demo.load(get_bounds, outputs=bounds_table)
-
-            # ── Auto Experiment ────────────────────────────────────────────
-            with gr.Tab("🤖 Auto"):
+            # ── Auto Search ───────────────────────────────────────────────
+            with gr.Tab("🚀 Auto Search"):
                 gr.Markdown(
-                    "Set a time budget and let SCAForge automatically schedule "
-                    "and run experiments across a grid of `(t, k)` pairs."
+                    "Set a time budget and let SCAForge automatically schedule and run "
+                    "experiments across a grid of `(t, k)` pairs.  \n"
+                    "Results are saved and the bounds table is updated after each improvement."
                 )
                 with gr.Row():
                     with gr.Column(scale=1, min_width=280):
@@ -461,10 +566,11 @@ scaforge verify witnesses/verified/example.json --reference
                             ),
                         )
                         a_seed = gr.Number(value=42, label="Random seed", precision=0)
-                        a_btn = gr.Button("▶ Start Auto Session", variant="primary")
+                        a_suggest_btn = gr.Button("🎯 Suggest promising parameters", variant="secondary")
+                        a_btn = gr.Button("▶ Start search", variant="primary")
                     with gr.Column(scale=3):
                         a_log = gr.Textbox(
-                            label="Live progress log",
+                            label="Progress log",
                             lines=20,
                             interactive=False,
                             autoscroll=True,
@@ -479,19 +585,20 @@ scaforge verify witnesses/verified/example.json --reference
                     inputs=[a_budget, a_t_min, a_t_max, a_k_min, a_k_max, a_strategy, a_seed],
                     outputs=[a_log, a_results],
                 )
-
-            # ── Test Suite ─────────────────────────────────────────────────
-            with gr.Tab("🧪 Tests"):
-                gr.Markdown(
-                    "**Section 1** — run the built-in correctness test suite (pytest).  \n"
-                    "**Section 2** — benchmark algorithms on a custom grid of `(t, k, N)` instances."
+                a_suggest_btn.click(
+                    _suggest_promising_params,
+                    inputs=[],
+                    outputs=[a_t_min, a_t_max, a_k_min, a_k_max, a_strategy],
                 )
 
-                # ── Correctness tests ──────────────────────────────────────
+            # ── Advanced ──────────────────────────────────────────────────
+            with gr.Tab("⚙️ Advanced"):
+
+                # ── Correctness tests ─────────────────────────────────────
                 gr.Markdown("### Correctness tests")
                 gr.Markdown(
-                    "Runs `pytest tests/` — the full unit and property-based test suite.  \n"
-                    "All 56 tests must pass before any result can be trusted."
+                    "Runs `pytest tests/` — the full unit test suite.  \n"
+                    "All tests must pass before any result can be trusted."
                 )
                 pytest_btn = gr.Button("▶ Run pytest", variant="primary")
                 pytest_out = gr.Textbox(label="Output", lines=18, interactive=False, autoscroll=True)
@@ -525,7 +632,7 @@ scaforge verify witnesses/verified/example.json --reference
                 # ── Algorithm benchmark ────────────────────────────────────
                 gr.Markdown("### Algorithm benchmark")
                 gr.Markdown(
-                    "Define a grid of `(t, k, N)` instances and compare algorithms side-by-side.  \n"
+                    "Compare algorithms side-by-side on a grid of `(t, k, N)` instances.  \n"
                     "Each cell shows ✅ (valid SCA found) or ❌ (not found within budget)."
                 )
                 with gr.Row():
@@ -611,6 +718,36 @@ scaforge verify witnesses/verified/example.json --reference
                             bm_algos, bm_budget, bm_seed],
                     outputs=[bm_log, bm_table],
                 )
+
+                gr.Markdown("---")
+
+                # ── Sobre ──────────────────────────────────────────────────
+                with gr.Accordion("📖 About SCAForge & CLI reference", open=False):
+                    gr.Markdown("""
+## What is a Sequence Covering Array?
+
+An **`SCA(N; t, k)`** is a set of `N` permutations of `k` symbols such that
+every ordering of every `t`-subset of symbols appears as a subsequence
+in at least one row.
+
+| Parameter | Meaning |
+|-----------|-------------|
+| `k` | Number of symbols (events / items) |
+| `t` | Strength — every ordering of every `t`-subset must appear |
+| `N` | Number of rows (permutations / test cases) |
+| `SCAN(t, k)` | Minimum possible `N` — the open research problem |
+
+## CLI reference
+
+```bash
+scaforge construct --t 2 --k 5 --N 5 --algorithm anneal --budget 10
+scaforge auto --budget 30 --t-min 2 --t-max 3 --k-min 4 --k-max 10
+scaforge campaign --t 3 --k 10 --start-N 9 --budget 300
+scaforge verify witnesses/verified/example.json --reference
+scaforge exact-repair witnesses/verified/example.json --budget 600 --top-k 0
+scaforge close-near-miss near_miss.json --output closed.json
+```
+""")
 
     return demo
 
