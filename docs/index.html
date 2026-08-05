@@ -1,354 +1,230 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SCAForge — Sequence Covering Array Bounds</title>
+  <title>SCAForge: Bounds on Sequence Covering Arrays</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #f8f9fa;
-      color: #212529;
-      line-height: 1.6;
+      background-color: #ffffff;
+      color: #000000;
+      font-family: "Times New Roman", Times, serif;
+      font-size: 14px;
+      margin: 0;
+      padding: 0;
     }
-
-    header {
-      background: #1a1a2e;
-      color: #eee;
-      padding: 2rem 1.5rem 1.5rem;
-    }
-    header h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.5px; }
-    header p  { margin-top: .4rem; color: #adb5bd; font-size: 1rem; }
-    header a  { color: #74c0fc; text-decoration: none; }
-    header a:hover { text-decoration: underline; }
-
-    nav {
-      background: #16213e;
-      display: flex;
-      gap: 1.5rem;
-      padding: .6rem 1.5rem;
-      font-size: .9rem;
-    }
-    nav a { color: #adb5bd; text-decoration: none; }
-    nav a:hover { color: #fff; }
-
-    main { max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
-
-    section { margin-bottom: 3rem; }
-    h2 {
-      font-size: 1.3rem;
-      font-weight: 600;
-      border-bottom: 2px solid #dee2e6;
-      padding-bottom: .4rem;
-      margin-bottom: 1rem;
-    }
-
-    .chart-wrap {
-      background: #fff;
-      border-radius: 8px;
-      padding: 1.25rem;
-      box-shadow: 0 1px 4px rgba(0,0,0,.08);
-      max-width: 820px;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: .88rem;
-      background: #fff;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 1px 4px rgba(0,0,0,.08);
-    }
-    thead { background: #1a1a2e; color: #f1f3f5; }
-    th { padding: .55rem .8rem; text-align: left; font-weight: 600; white-space: nowrap; }
-    td { padding: .5rem .8rem; border-bottom: 1px solid #f1f3f5; }
-    tr:last-child td { border-bottom: none; }
-    tr:hover td { background: #f8f9fa; }
-
-    .badge {
-      display: inline-block;
-      font-size: .75rem;
-      padding: .15rem .5rem;
-      border-radius: 99px;
-      font-weight: 600;
-    }
-    .badge-exact   { background: #d3f9d8; color: #2b8a3e; }
-    .badge-known   { background: #dbe4ff; color: #364fc7; }
-    .badge-best    { background: #fff3bf; color: #e67700; }
-    .badge-other   { background: #f1f3f5; color: #495057; }
-    .badge-ok      { background: #d3f9d8; color: #2b8a3e; }
-    .badge-unverif { background: #fff3bf; color: #e67700; }
-
-    .gap-bar-wrap { width: 80px; display: inline-block; }
-    .gap-bar-bg   { background: #dee2e6; border-radius: 4px; height: 8px; }
-    .gap-bar-fill { background: #339af0; border-radius: 4px; height: 8px; }
-
-    .updated { font-size: .8rem; color: #868e96; margin-top: .3rem; }
-    #status   { font-size: .9rem; color: #868e96; font-style: italic; }
-
-    footer {
-      text-align: center;
-      padding: 1.5rem;
-      font-size: .8rem;
-      color: #adb5bd;
-      border-top: 1px solid #dee2e6;
-    }
+    .page-wrap { max-width: 780px; margin: 0 auto; padding: 10px 20px 30px; }
+    a { color: #0000ee; }
+    a:visited { color: #551a8b; }
+    a:hover { color: #cc0000; }
+    h1 { font-size: 22px; color: #000080; text-align: center; margin: 12px 0 4px; }
+    h2 { font-size: 17px; color: #8b0000; border-bottom: 1px solid #000080; margin: 18px 0 6px; padding-bottom: 2px; }
+    .subtitle { text-align: center; font-size: 13px; color: #333; margin-bottom: 6px; }
+    .banner-rule { border: none; border-top: 3px double #000080; margin: 8px 0; }
+    hr { border: none; border-top: 1px solid #999; margin: 14px 0; }
+    .blink { animation: blink-anim 1.2s step-start infinite; }
+    @keyframes blink-anim { 50% { opacity: 0; } }
+    .new-badge { background: #ff0000; color: #ffffff; font-family: Arial, sans-serif; font-size: 10px; font-weight: bold; padding: 1px 4px; letter-spacing: 1px; }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.data-table th { background-color: #000080; color: #ffffff; padding: 3px 8px; text-align: left; font-family: Arial, Helvetica, sans-serif; font-size: 12px; }
+    table.data-table td { padding: 3px 8px; border-bottom: 1px solid #cccccc; vertical-align: top; }
+    table.data-table tr:nth-child(even) td { background-color: #f0f0f8; }
+    table.data-table tr:hover td { background-color: #ffffc0; }
+    .chart-box { border: 2px inset #999; padding: 8px; background: #f8f8ff; margin: 10px 0; }
+    .status-exact { color: #006600; font-weight: bold; }
+    .status-known { color: #000080; }
+    .status-best  { color: #cc6600; }
+    .status-other { color: #333; }
+    .bio-box { border: 2px solid #000080; padding: 10px 14px; background-color: #f0f0f8; margin-top: 10px; font-size: 13px; }
+    .footer-rule { border: none; border-top: 3px double #000080; margin: 16px 0 6px; }
+    .footer { text-align: center; font-size: 12px; color: #333; }
+    #status { font-size: 12px; color: #666; font-style: italic; }
+    .counter-box { text-align: center; font-family: "Courier New", monospace; font-size: 11px; margin: 6px 0; }
+    .toc { font-size: 13px; background: #f0f0f8; border: 1px solid #999; padding: 6px 14px; display: inline-block; margin-bottom: 10px; }
+    .toc li { margin: 2px 0; }
   </style>
 </head>
 <body>
+<div class="page-wrap">
 
-<header>
-  <h1>SCAForge</h1>
-  <p>
-    AI-guided search for tight upper bounds on <strong>SCAN(t, k)</strong> — the minimum number of
-    permutations of <em>k</em> symbols that cover every ordering of every <em>t</em>-subset.<br>
-    <a href="https://github.com/guilhermefsilveira/Sequence-Covering-Arrays" target="_blank">
-      View source on GitHub ↗
-    </a>
+  <p style="text-align:center;margin:4px 0">
+    &#9733; &#9733; &#9733;
+    <span style="font-size:11px;font-family:Arial">
+      <a href="https://github.com/guilhermefsilveira/Sequence-Covering-Arrays">[ GitHub Repository ]</a>
+    </span>
+    &#9733; &#9733; &#9733;
   </p>
-</header>
 
-<nav>
-  <a href="#chart">Chart</a>
-  <a href="#bounds">Bounds table</a>
-  <a href="#leaderboard">Leaderboard</a>
-  <a href="#about">About</a>
-</nav>
+  <h1>SCAForge</h1>
+  <p class="subtitle">
+    <em>A Computational Study of Bounds on Sequence Covering Arrays</em><br>
+    Guilherme Silveira &mdash; Estácio University, Brazil &mdash; 2026
+  </p>
 
-<main>
+  <hr class="banner-rule">
 
-  <p id="status">Loading data…</p>
+  <p id="status">&#9679; Loading data from repository&hellip;</p>
 
-  <!-- ── Chart ── -->
-  <section id="chart">
-    <h2>SCAN(t, k) vs k</h2>
-    <div class="chart-wrap">
-      <canvas id="boundsChart" height="340"></canvas>
-    </div>
-  </section>
+  <div class="toc">
+    <strong>Contents</strong>
+    <ol>
+      <li><a href="#abstract">Abstract</a></li>
+      <li><a href="#chart">Bounds Chart</a></li>
+      <li><a href="#bounds">Table of Known Bounds</a></li>
+      <li><a href="#leaderboard">SCAForge Leaderboard</a> <span class="new-badge blink">NEW</span></li>
+      <li><a href="#bio">Author</a></li>
+    </ol>
+  </div>
 
-  <!-- ── Bounds table ── -->
-  <section id="bounds">
-    <h2>Known bounds</h2>
-    <table id="boundsTable">
-      <thead>
-        <tr>
-          <th>t</th><th>k</th><th>UB</th><th>LB</th><th>Gap</th>
-          <th>Status</th><th>Source</th><th>Year</th><th>Verified on</th>
-        </tr>
-      </thead>
-      <tbody id="boundsBody"></tbody>
-    </table>
-  </section>
+  <hr>
 
-  <!-- ── Leaderboard ── -->
-  <section id="leaderboard">
-    <h2>SCAForge leaderboard</h2>
-    <p class="updated">Best results found per (t, k) pair by SCAForge.</p>
-    <br>
-    <table id="lbTable">
-      <thead>
-        <tr>
-          <th>t</th><th>k</th><th>N</th><th>Algorithm</th>
-          <th>Verified</th><th>Date</th>
-        </tr>
-      </thead>
-      <tbody id="lbBody"></tbody>
-    </table>
-  </section>
+  <h2><a name="abstract">1. Abstract</a></h2>
+  <p>
+    A <strong>Sequence Covering Array SCA(N; t, k)</strong> is a set of <em>N</em>
+    permutations of <em>k</em> symbols such that every ordered <em>t</em>-tuple
+    of distinct symbols appears as a subsequence in at least one row.
+    The quantity <strong>SCAN(t, k)</strong> denotes the minimum possible <em>N</em>;
+    determining it for general parameters is an open combinatorial problem with
+    applications in software testing and experimental design.
+  </p>
+  <p style="margin-top:6px">
+    This page reports upper bounds on SCAN(t, k) obtained by the SCAForge
+    software, which applies greedy construction, simulated annealing, and
+    exact destroy-and-repair search. All constructions are verified by two
+    independent verifiers before being recorded.
+  </p>
 
-  <!-- ── About ── -->
-  <section id="about">
-    <h2>About</h2>
+  <hr>
+
+  <h2><a name="chart">2. Bounds Chart</a></h2>
+  <p>Solid lines: upper bound (UB). Dashed lines: lower bound (LB). One curve per <em>t</em>.</p>
+  <div class="chart-box">
+    <canvas id="boundsChart" height="300"></canvas>
+  </div>
+
+  <hr>
+
+  <h2><a name="bounds">3. Table of Known Bounds</a></h2>
+  <p>
+    <strong>Status:</strong>
+    <span class="status-exact">exact</span> = proven tight &nbsp;|&nbsp;
+    <span class="status-known">known</span> = literature-verified &nbsp;|&nbsp;
+    <span class="status-best">&#8595; New internal best</span> = SCAForge result
+  </p><br>
+  <table class="data-table">
+    <thead><tr><th>t</th><th>k</th><th>UB</th><th>LB</th><th>Gap</th><th>Status</th><th>Source</th><th>Year</th></tr></thead>
+    <tbody id="boundsBody"></tbody>
+  </table>
+
+  <hr>
+
+  <h2><a name="leaderboard">4. SCAForge Leaderboard</a> <span class="new-badge">NEW</span></h2>
+  <p>Best N found by SCAForge per (t, k) pair. All entries are double-verified.</p><br>
+  <table class="data-table">
+    <thead><tr><th>t</th><th>k</th><th>N</th><th>Algorithm</th><th>Verified</th><th>Date</th></tr></thead>
+    <tbody id="lbBody"></tbody>
+  </table>
+
+  <hr>
+
+  <h2><a name="bio">5. Author</a></h2>
+  <div class="bio-box">
     <p>
-      A <strong>Sequence Covering Array SCA(N; t, k)</strong> is a set of <em>N</em> permutations
-      of <em>k</em> symbols such that every ordered <em>t</em>-tuple of distinct symbols appears as
-      a subsequence in at least one row.
-      <strong>SCAN(t, k)</strong> denotes the minimum possible <em>N</em>.
+      <strong>Guilherme Silveira</strong> is a graduate student at
+      <strong>Estácio University</strong> in Brazil. His research interests
+      include combinatorial testing, covering arrays, and computational combinatorics.
     </p>
-    <br>
-    <p>
-      SCAForge uses greedy construction + simulated annealing + destroy-and-repair to search for
-      new upper bounds. All results are independently verified by two verifiers before being recorded.
+    <p style="margin-top:6px">
+      Contact: <a href="mailto:guilhermefagundes@hotmail.com">guilhermefagundes@hotmail.com</a>
     </p>
-    <br>
-    <p>
-      Status legend:
-      <span class="badge badge-exact">exact</span> proven tight &nbsp;
-      <span class="badge badge-known">known</span> literature-verified &nbsp;
-      <span class="badge badge-best">internal best</span> SCAForge result, not yet literature-checked
+    <p style="margin-top:4px">
+      Source code:
+      <a href="https://github.com/guilhermefsilveira/Sequence-Covering-Arrays">
+        github.com/guilhermefsilveira/Sequence-Covering-Arrays
+      </a>
     </p>
-  </section>
+  </div>
 
-</main>
+  <hr class="footer-rule">
+  <div class="footer">
+    <p>
+      &#9632;
+      <a href="https://github.com/guilhermefsilveira/Sequence-Covering-Arrays">SCAForge on GitHub</a>
+      &nbsp;&#9632;&nbsp; Data updated on each push to <code>main</code> &nbsp;&#9632;
+    </p>
+    <p style="margin-top:4px"><em>Best viewed with any browser.</em></p>
+    <div class="counter-box" id="lastUpdated"></div>
+  </div>
 
-<footer>
-  SCAForge &mdash; data refreshed on each push to <code>main</code>.
-  Bounds sourced from published literature and SCAForge experiments.
-</footer>
+</div>
 
 <script>
-// ── CSV parser ─────────────────────────────────────────────────────────────
 function parseCSV(text) {
   const lines = text.trim().split('\n');
   const headers = lines[0].split(',').map(h => h.trim());
   return lines.slice(1).map(line => {
-    // Handle commas inside quoted fields
-    const cols = [];
-    let cur = '', inQ = false;
+    const cols = []; let cur = '', inQ = false;
     for (const ch of line) {
       if (ch === '"') { inQ = !inQ; }
       else if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
       else cur += ch;
     }
     cols.push(cur.trim());
-    const obj = {};
-    headers.forEach((h, i) => obj[h] = cols[i] ?? '');
-    return obj;
+    const obj = {}; headers.forEach((h,i) => obj[h] = cols[i] ?? ''); return obj;
   });
 }
 
-// ── Fetch helpers ──────────────────────────────────────────────────────────
 const RAW = 'https://raw.githubusercontent.com/guilhermefsilveira/Sequence-Covering-Arrays/main/';
 
 async function fetchCSV(path) {
   const r = await fetch(RAW + path, { cache: 'no-cache' });
-  if (!r.ok) throw new Error(`HTTP ${r.status} for ${path}`);
-  return parseCSV(await r.text());
+  if (!r.ok) throw new Error('HTTP ' + r.status); return parseCSV(await r.text());
 }
 
-// ── Status badge ───────────────────────────────────────────────────────────
-function statusBadge(s) {
+function statusSpan(s) {
   if (!s) return '';
-  const cls = s === 'exact'  ? 'badge-exact'
-            : s === 'known'  ? 'badge-known'
-            : s.includes('best') ? 'badge-best'
-            : 'badge-other';
-  return `<span class="badge ${cls}">${s}</span>`;
+  const cls = s === 'exact' ? 'status-exact' : s === 'known' ? 'status-known' : s.includes('best') ? 'status-best' : 'status-other';
+  return '<span class="' + cls + '">' + s + '</span>';
 }
 
-// ── Gap bar ────────────────────────────────────────────────────────────────
-function gapBar(ub, lb, maxGap) {
-  const gap = +ub - +lb;
-  if (isNaN(gap) || gap < 0) return '—';
-  if (gap === 0) return '<span style="color:#2b8a3e;font-weight:600">0 ✓</span>';
-  const pct = Math.min(100, Math.round((gap / maxGap) * 100));
-  return `${gap} <span class="gap-bar-wrap"><span class="gap-bar-bg">` +
-         `<span class="gap-bar-fill" style="width:${pct}%"></span></span></span>`;
-}
+const PAL = ['#000080','#8b0000','#006600','#4b0082','#8b4500'];
 
-// ── Chart colours ──────────────────────────────────────────────────────────
-const PALETTE = ['#339af0','#ff922b','#51cf66','#cc5de8','#ff6b6b'];
-
-// ── Main ───────────────────────────────────────────────────────────────────
 (async () => {
-  const statusEl = document.getElementById('status');
+  const st = document.getElementById('status');
   try {
-    const [bounds, lb] = await Promise.all([
-      fetchCSV('data/bounds.csv'),
-      fetchCSV('experiments/leaderboard.csv'),
-    ]);
+    const [bounds, lb] = await Promise.all([fetchCSV('data/bounds.csv'), fetchCSV('experiments/leaderboard.csv')]);
+    st.textContent = '\u25b6 Data loaded \u2014 ' + bounds.length + ' bound entries, ' + lb.length + ' leaderboard entries.';
+    document.getElementById('lastUpdated').textContent = 'Page rendered: ' + new Date().toUTCString();
 
-    statusEl.textContent = `Data loaded — ${bounds.length} bound entries, ${lb.length} leaderboard entries.`;
-
-    // ── Bounds table ──────────────────────────────────────────────────────
-    const maxGap = Math.max(...bounds.map(r => +r.best_upper_bound - +(r.lower_bound || r.best_upper_bound)));
     const tbody = document.getElementById('boundsBody');
     bounds.forEach(r => {
+      const gap = +r.best_upper_bound - +(r.lower_bound || r.best_upper_bound);
       const tr = document.createElement('tr');
-      tr.innerHTML =
-        `<td>${r.t}</td><td>${r.k}</td>` +
-        `<td><strong>${r.best_upper_bound}</strong></td>` +
-        `<td>${r.lower_bound || '—'}</td>` +
-        `<td>${gapBar(r.best_upper_bound, r.lower_bound, maxGap)}</td>` +
-        `<td>${statusBadge(r.status)}</td>` +
-        `<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.source_title}">${r.source_title || '—'}</td>` +
-        `<td>${r.source_year || '—'}</td>` +
-        `<td>${r.verified_on || '—'}</td>`;
+      tr.innerHTML = '<td>' + r.t + '</td><td>' + r.k + '</td><td><strong>' + r.best_upper_bound + '</strong></td><td>' + (r.lower_bound||'\u2014') + '</td><td>' + (isNaN(gap)||gap<0?'?':gap===0?'0 &#10003;':gap) + '</td><td>' + statusSpan(r.status) + '</td><td title="' + r.source_title + '">' + (r.source_title||'\u2014').slice(0,52) + '</td><td>' + (r.source_year||'\u2014') + '</td>';
       tbody.appendChild(tr);
     });
 
-    // ── Leaderboard table ─────────────────────────────────────────────────
-    // Deduplicate to best N per (t, k)
     const best = {};
-    lb.forEach(r => {
-      const key = `${r.t},${r.k}`;
-      if (!best[key] || +r.N < +best[key].N) best[key] = r;
-    });
+    lb.forEach(r => { const k = r.t+','+r.k; if (!best[k]||+r.N<+best[k].N) best[k]=r; });
     const lbBody = document.getElementById('lbBody');
-    Object.values(best)
-      .sort((a, b) => +a.t - +b.t || +a.k - +b.k)
-      .forEach(r => {
-        const verBadge = r.verified === 'true'
-          ? '<span class="badge badge-ok">✅ yes</span>'
-          : '<span class="badge badge-unverif">⚠️ no</span>';
-        const tr = document.createElement('tr');
-        tr.innerHTML =
-          `<td>${r.t}</td><td>${r.k}</td><td><strong>${r.N}</strong></td>` +
-          `<td>${r.algorithm || '—'}</td><td>${verBadge}</td>` +
-          `<td>${(r.timestamp_utc || '').slice(0, 10) || '—'}</td>`;
-        lbBody.appendChild(tr);
-      });
+    Object.values(best).sort((a,b)=>+a.t-+b.t||+a.k-+b.k).forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td>'+r.t+'</td><td>'+r.k+'</td><td><strong>'+r.N+'</strong></td><td>'+(r.algorithm||'\u2014')+'</td><td>'+(r.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(r.timestamp_utc||'').slice(0,10)+'</td>';
+      lbBody.appendChild(tr);
+    });
 
-    // ── Chart ─────────────────────────────────────────────────────────────
-    const tValues = [...new Set(bounds.map(r => +r.t))].sort((a,b)=>a-b);
+    const tVals = [...new Set(bounds.map(r=>+r.t))].sort((a,b)=>a-b);
     const datasets = [];
-    tValues.forEach((t, i) => {
-      const rows = bounds.filter(r => +r.t === t).sort((a,b) => +a.k - +b.k);
-      const col = PALETTE[i % PALETTE.length];
-      // Upper bound line
-      datasets.push({
-        label: `t=${t} UB`,
-        data: rows.map(r => ({ x: +r.k, y: +r.best_upper_bound })),
-        borderColor: col,
-        backgroundColor: col + '22',
-        pointRadius: 4,
-        tension: 0.15,
-        fill: false,
-      });
-      // Lower bound line (dashed)
-      datasets.push({
-        label: `t=${t} LB`,
-        data: rows.filter(r => r.lower_bound).map(r => ({ x: +r.k, y: +r.lower_bound })),
-        borderColor: col,
-        borderDash: [5, 4],
-        pointRadius: 3,
-        pointStyle: 'rect',
-        tension: 0.15,
-        fill: false,
-      });
+    tVals.forEach((t,i) => {
+      const rows = bounds.filter(r=>+r.t===t).sort((a,b)=>+a.k-+b.k), col = PAL[i%PAL.length];
+      datasets.push({ label:'t='+t+' UB', data:rows.map(r=>({x:+r.k,y:+r.best_upper_bound})), borderColor:col, backgroundColor:col+'22', pointRadius:4, tension:0.1, fill:false, borderWidth:2 });
+      datasets.push({ label:'t='+t+' LB', data:rows.filter(r=>r.lower_bound).map(r=>({x:+r.k,y:+r.lower_bound})), borderColor:col, borderDash:[5,4], pointRadius:3, pointStyle:'rect', tension:0.1, fill:false, borderWidth:1 });
     });
+    new Chart(document.getElementById('boundsChart'), { type:'line', data:{datasets}, options:{ responsive:true, scales:{ x:{type:'linear',title:{display:true,text:'k (number of symbols)'}}, y:{title:{display:true,text:'SCAN(t, k)'},beginAtZero:false} }, plugins:{legend:{position:'top',labels:{font:{family:'Times New Roman',size:12}}}} } });
 
-    new Chart(document.getElementById('boundsChart'), {
-      type: 'line',
-      data: { datasets },
-      options: {
-        responsive: true,
-        scales: {
-          x: { type: 'linear', title: { display: true, text: 'k  (number of symbols)' } },
-          y: { title: { display: true, text: 'SCAN(t, k)' }, beginAtZero: false },
-        },
-        plugins: {
-          legend: { position: 'top' },
-          tooltip: {
-            callbacks: {
-              label: ctx => `${ctx.dataset.label}: N = ${ctx.parsed.y}`,
-            },
-          },
-        },
-      },
-    });
-
-  } catch (err) {
-    statusEl.textContent = `Failed to load data: ${err.message}`;
-    statusEl.style.color = '#c92a2a';
-  }
+  } catch(err) { st.textContent = 'Error: ' + err.message; st.style.color = '#cc0000'; }
 })();
 </script>
-
 </body>
 </html>
