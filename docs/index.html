@@ -38,8 +38,12 @@
     .status-other { color: #333; }
     tr.lb-summary { cursor: pointer; }
     tr.lb-summary .lb-toggle { display: inline-block; width: 1em; font-family: monospace; color: #000080; }
+    tr.lb-detail { cursor: pointer; }
+    tr.lb-detail:hover td { background-color: #eeeeff !important; }
     tr.lb-detail td { background-color: #f8f8fc !important; color: #444; font-size: 12px; }
     tr.lb-detail td:first-child { padding-left: 20px; }
+    tr.lb-vectors td { background-color: #fffff4 !important; padding: 8px 20px; }
+    .vector-list { margin: 5px 0 0; padding: 8px 10px; max-height: 280px; overflow: auto; border: 1px solid #aaa; background: #fff; font: 12px/1.55 "Courier New", monospace; }
     .bio-box { border: 2px solid #000080; padding: 10px 14px; background-color: #f0f0f8; margin-top: 10px; font-size: 13px; }
     .footer-rule { border: none; border-top: 3px double #000080; margin: 16px 0 6px; }
     .footer { text-align: center; font-size: 12px; color: #333; }
@@ -124,7 +128,7 @@
   <hr>
 
   <h2><a name="leaderboard">4. SCAForge Leaderboard</a> <span class="new-badge">NEW</span></h2>
-  <p>Best N found by SCAForge per (t, k) pair. All entries are double-verified.</p><br>
+  <p>Best N found by SCAForge per (t, k) pair. Click a pair to see its runs, then click a run to see its permutation vectors. All entries are double-verified.</p><br>
   <table class="data-table">
     <thead><tr><th>t</th><th>k</th><th>N</th><th>Algorithm</th><th>Verified</th><th>Date</th></tr></thead>
     <tbody id="lbBody"></tbody>
@@ -192,6 +196,24 @@ function statusSpan(s) {
   return '<span class="' + cls + '">' + s + '</span>';
 }
 
+function witnessRepositoryPath(path) {
+  const normalized = (path || '').replace(/\\/g, '/');
+  const marker = '/witnesses/';
+  const index = normalized.toLowerCase().lastIndexOf(marker);
+  if (index >= 0) return normalized.slice(index + 1);
+  return normalized.startsWith('witnesses/') ? normalized : '';
+}
+
+function vectorMarkup(witness) {
+  const rows = Array.isArray(witness.rows) ? witness.rows : [];
+  const vectors = rows.map((row, index) =>
+    String(index).padStart(3, ' ') + ': [' + row.join(', ') + ']'
+  ).join('\n');
+  return '<strong>SCA(' + witness.N + '; ' + witness.t + ', ' + witness.k + ')</strong> &mdash; ' +
+    rows.length + ' permutation vectors' +
+    '<pre class="vector-list">' + vectors + '</pre>';
+}
+
 const PAL = ['#000080','#8b0000','#006600','#4b0082','#8b4500'];
 
 (async () => {
@@ -226,14 +248,49 @@ const PAL = ['#000080','#8b0000','#006600','#4b0082','#8b4500'];
         const tr = document.createElement('tr');
         tr.className = 'lb-detail';
         tr.style.display = 'none';
-        tr.innerHTML = '<td></td><td></td><td>'+r.N+'</td><td>'+(r.algorithm||'\u2014')+' <span style="color:#888">(seed '+(r.seed||'\u2014')+')</span></td><td>'+(r.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(r.timestamp_utc||'').slice(0,10)+'</td>';
+        tr.innerHTML = '<td></td><td></td><td>'+r.N+'</td><td><span class="lb-toggle">&#9656;</span>'+(r.algorithm||'\u2014')+' <span style="color:#888">(seed '+(r.seed||'\u2014')+')</span></td><td>'+(r.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(r.timestamp_utc||'').slice(0,10)+'</td>';
         lbBody.appendChild(tr);
-        return tr;
+
+        const vectors = document.createElement('tr');
+        vectors.className = 'lb-vectors';
+        vectors.style.display = 'none';
+        vectors.innerHTML = '<td colspan="6">Loading vectors...</td>';
+        lbBody.appendChild(vectors);
+
+        tr.addEventListener('click', async event => {
+          event.stopPropagation();
+          const opening = vectors.style.display === 'none';
+          vectors.style.display = opening ? 'table-row' : 'none';
+          tr.querySelector('.lb-toggle').innerHTML = opening ? '&#9662;' : '&#9656;';
+          if (!opening || vectors.dataset.loaded) return;
+
+          const witnessPath = witnessRepositoryPath(r.witness_path);
+          if (!witnessPath) {
+            vectors.cells[0].textContent = 'No witness file is recorded for this run.';
+            vectors.dataset.loaded = 'true';
+            return;
+          }
+          try {
+            const response = await fetch(RAW + witnessPath, { cache: 'no-cache' });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            vectors.cells[0].innerHTML = vectorMarkup(await response.json());
+          } catch (error) {
+            vectors.cells[0].textContent = 'Could not load witness vectors: ' + error.message;
+          }
+          vectors.dataset.loaded = 'true';
+        });
+        return { detail: tr, vectors };
       });
 
       summary.addEventListener('click', () => {
-        const expanded = detailRows[0].style.display !== 'none';
-        detailRows.forEach(tr => { tr.style.display = expanded ? 'none' : 'table-row'; });
+        const expanded = detailRows[0].detail.style.display !== 'none';
+        detailRows.forEach(item => {
+          item.detail.style.display = expanded ? 'none' : 'table-row';
+          if (expanded) {
+            item.vectors.style.display = 'none';
+            item.detail.querySelector('.lb-toggle').innerHTML = '&#9656;';
+          }
+        });
         summary.querySelector('.lb-toggle').innerHTML = expanded ? '&#9656;' : '&#9662;';
       });
     });
