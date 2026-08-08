@@ -7,6 +7,8 @@ Covering Arrays (SCAs)** and improving published upper bounds for `SCAN(t, k)`.
 It combines greedy construction, simulated annealing, and a self-scheduling
 experiment runner, with a web dashboard and full correctness verification.
 
+**Project website:** [SCAForge Bounds and Leaderboard](https://guilhermefsilveira.github.io/Sequence-Covering-Arrays/)
+
 ---
 
 ## What is a Sequence Covering Array?
