@@ -91,7 +91,8 @@ scaforge leaderboard
 
   4. VERIFY         — two independent verifiers must both confirm the result
 
-  5. SAVE WITNESS   — store the proven construction as a signed JSON file
+  5. SAVE WITNESS   — store the proven construction as a canonical,
+                      SHA-256-hashed JSON witness file
 ```
 
 The **auto mode** wraps this loop across a whole grid of `(t, k)` pairs and
@@ -146,7 +147,7 @@ Every claimed result passes through five independent checks:
 2. **Reference verifier** (`verifier_reference.py`) — naive exhaustive check,
    deliberately simple and easy to inspect; **never modified during experiments**
 3. **Witness hash** — SHA-256 of canonical JSON ensures the file is unchanged
-4. **Schema validation** — Pydantic checks row format and permutation validity
+4. **Schema validation** — checks row length and permutation validity
 5. **Human review** — required before publishing as a new upper bound
 
 ---
@@ -155,11 +156,11 @@ Every claimed result passes through five independent checks:
 
 | Status | Meaning |
 |--------|---------|
-| `valid_construction` | Both verifiers confirmed |
-| `internal_best` | Best N found by SCAForge for this (t, k) |
-| `candidate_record` | Smaller N than current `bounds.csv` entry |
+| `verified_construction` | Both verifiers confirmed |
+| `internal_best` | Best N found by SCAForge; not yet compared to literature |
 | `literature_checked_candidate` | Human confirmed no newer published result |
 | `new_upper_bound` | Use only in a paper, after supervisor review |
+| `known` | Exact value or bound verified against published literature |
 
 ---
 

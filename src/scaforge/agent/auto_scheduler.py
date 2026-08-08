@@ -26,12 +26,12 @@ from __future__ import annotations
 
 import math
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from math import comb, factorial
-from typing import Callable, Iterator
+from typing import Callable
 
 import numpy as np
-
 
 # ---------------------------------------------------------------------------
 # Job definition
@@ -185,6 +185,7 @@ def run_auto(
     k_min: int = 4,
     k_max: int = 10,
     strategy: str = "breadth",
+    workers: int = 1,
     base_seed: int = 42,
     on_event: Callable[[str], None] | None = None,
 ) -> list[AutoResult]:
@@ -201,6 +202,8 @@ def run_auto(
         "breadth"  — equal time per pair (default)
         "depth"    — full budget on each pair sequentially
         "priority" — more time for harder pairs
+    workers:
+        Independent worker processes to use for each campaign task.
     on_event:
         Callback called with a human-readable progress string after
         each significant event (useful for live dashboard updates).
@@ -236,6 +239,7 @@ def run_auto(
     wall_start = time.perf_counter()
     results: list[AutoResult] = []
     rng = np.random.default_rng(base_seed)
+    executor = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
 
     for idx, job in enumerate(jobs):
         elapsed = time.perf_counter() - wall_start
@@ -260,11 +264,12 @@ def run_auto(
             k=job.k,
             start_N=job.start_N,
             budget_per_N=effective_budget,
-            workers=1,
+            workers=workers,
             base_seed=seed,
             verbose=False,
             _on_event=lambda msg: _emit(f"    {msg}"),
             _on_record=lambda new_N: setattr(job, "_best_N", new_N),
+            _executor=executor,
         )
 
         # Derive validity and best N from the leaderboard (ground truth)
@@ -283,7 +288,11 @@ def run_auto(
             pass
 
         runtime = time.perf_counter() - job_start
-        status = "🔎 Potential improvement" if record else ("✅ Valid construction" if valid else "⚠️ no verified result")
+        status = (
+            "🔎 Potential improvement"
+            if record
+            else ("✅ Valid construction" if valid else "⚠️ no verified result")
+        )
         _emit(
             f"    → best N={best_N} ({status}, {runtime/60:.1f} min)"
         )
@@ -292,6 +301,9 @@ def run_auto(
             best_N=best_N, valid=valid, record=record,
             runtime_seconds=runtime,
         ))
+
+    if executor is not None:
+        executor.shutdown()
 
     total_time = time.perf_counter() - wall_start
     records = sum(1 for r in results if r.record)

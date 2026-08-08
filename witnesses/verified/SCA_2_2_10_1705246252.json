@@ -1,0 +1,38 @@
+{
+  "format": "scaforge-witness-v1",
+  "t": 2,
+  "k": 10,
+  "N": 2,
+  "rows": [
+    [
+      7,
+      8,
+      9,
+      5,
+      6,
+      3,
+      2,
+      1,
+      4,
+      0
+    ],
+    [
+      0,
+      4,
+      1,
+      2,
+      3,
+      6,
+      5,
+      9,
+      8,
+      7
+    ]
+  ],
+  "metadata": {
+    "generated_by": "scaforge",
+    "created_utc": "2026-08-08T03:06:05.850826+00:00",
+    "seed": 1705246252,
+    "notes": "campaign valid construction N=2"
+  }
+}

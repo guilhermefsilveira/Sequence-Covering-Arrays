@@ -8,25 +8,25 @@ For each N starting from start_N:
   4. If found, continue with N-1; otherwise stop.
 """
 from __future__ import annotations
-import json
+
 import time
-import platform
-import sys
-from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
+
 import numpy as np
 
-from ..coverage import full_recompute
-from ..verifier_reference import verify_sca as ref_verify
-from ..verifier_fast import verify_sca_fast
-from ..witness import make_witness
 from ..bounds import update_bound
-from .experiment_schema import ExperimentResult
-from .leaderboard import LeaderboardEntry, update_leaderboard
+from ..model import SCAState
+from ..search.destroy_repair import destroy_repair
 from ..search.greedy import greedy_construct
 from ..search.simulated_annealing import simulated_annealing
-from ..search.destroy_repair import destroy_repair
+from ..verifier_fast import verify_sca_fast
+from ..verifier_reference import verify_sca as ref_verify
+from ..witness import make_witness
+from .experiment_schema import ExperimentResult
+from .leaderboard import LeaderboardEntry, update_leaderboard
 
 _RESULTS_FILE = (
     Path(__file__).parent.parent.parent.parent / "experiments" / "results.jsonl"
@@ -34,6 +34,39 @@ _RESULTS_FILE = (
 _WITNESSES_DIR = (
     Path(__file__).parent.parent.parent.parent / "witnesses"
 )
+
+
+def _construct_attempt(args: tuple[int, int, int, float, int]) -> tuple[int, SCAState]:
+    t, k, N, budget_seconds, seed = args
+    init = greedy_construct(t, k, N, np.random.default_rng(seed))
+    if init.uncovered_count > 0:
+        init = simulated_annealing(init, budget_seconds=budget_seconds, seed=seed)
+    return seed, init
+
+
+def _repair_attempt(args: tuple[SCAState, float, int]) -> tuple[int, SCAState]:
+    state, budget_seconds, seed = args
+    return seed, destroy_repair(state, budget_seconds=budget_seconds, seed=seed)
+
+
+def _best_attempt(
+    worker_fn: Callable[[tuple], tuple[int, SCAState]],
+    attempts: list[tuple],
+    workers: int,
+    executor: ProcessPoolExecutor | None = None,
+) -> tuple[int, SCAState]:
+    if workers == 1:
+        return worker_fn(attempts[0])
+
+    if executor is None:
+        with ProcessPoolExecutor(max_workers=workers) as temporary_executor:
+            results = list(temporary_executor.map(worker_fn, attempts))
+    else:
+        results = list(executor.map(worker_fn, attempts))
+    return min(results, key=lambda item: (
+        item[1].uncovered_count,
+        item[1].singleton_count,
+    ))
 
 
 def _log_result(result: ExperimentResult) -> None:
@@ -52,9 +85,17 @@ def run_campaign(
     verbose: bool = True,
     _on_event: Callable[[str], None] | None = None,
     _on_record: Callable[[int], None] | None = None,
+    _executor: ProcessPoolExecutor | None = None,
 ) -> None:
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+
     rng = np.random.default_rng(base_seed)
     N = start_N
+    owns_executor = workers > 1 and _executor is None
+    executor = _executor
+    if owns_executor:
+        executor = ProcessPoolExecutor(max_workers=workers)
 
     def _log(msg: str) -> None:
         if verbose:
@@ -62,20 +103,23 @@ def run_campaign(
         if _on_event:
             _on_event(msg)
 
-    _log(f"Starting campaign t={t} k={k} starting N={N}")
+    _log(f"Starting campaign t={t} k={k} starting N={N} workers={workers}")
 
     while True:
         t0 = time.perf_counter()
-        seed = int(rng.integers(2**31))
+        construction_seeds = [int(rng.integers(2**31)) for _ in range(workers)]
 
         # Phase 1: Build initial valid SCA(N; t, k)
-        _log(f"N={N}: greedy init...")
-        init = greedy_construct(t, k, N, np.random.default_rng(seed))
-        if init.uncovered_count > 0:
-            _log(f"N={N}: greedy left {init.uncovered_count} uncovered, running SA...")
-            init = simulated_annealing(
-                init, budget_seconds=budget_per_N * 0.4, seed=seed
-            )
+        _log(f"N={N}: running {workers} construction attempt(s)...")
+        seed, init = _best_attempt(
+            _construct_attempt,
+            [
+                (t, k, N, budget_per_N * 0.4, attempt_seed)
+                for attempt_seed in construction_seeds
+            ],
+            workers,
+            executor,
+        )
 
         if init.uncovered_count != 0:
             _log(f"N={N}: could not build valid SCA, stopping campaign.")
@@ -119,12 +163,20 @@ def run_campaign(
         ))
 
         # Phase 3: Attempt N-1
-        _log(f"N={N}: attempting destroy-and-repair for N={N-1}...")
+        _log(
+            f"N={N}: running {workers} destroy-and-repair attempt(s) "
+            f"for N={N-1}..."
+        )
         t1 = time.perf_counter()
-        dr_result = destroy_repair(
-            init,
-            budget_seconds=budget_per_N * 0.6,
-            seed=int(rng.integers(2**31)),
+        repair_seeds = [int(rng.integers(2**31)) for _ in range(workers)]
+        _, dr_result = _best_attempt(
+            _repair_attempt,
+            [
+                (init, budget_per_N * 0.6, attempt_seed)
+                for attempt_seed in repair_seeds
+            ],
+            workers,
+            executor,
         )
 
         dr_time = time.perf_counter() - t1
@@ -161,3 +213,6 @@ def run_campaign(
                 "Stopping campaign."
             )
             break
+
+    if owns_executor and executor is not None:
+        executor.shutdown()

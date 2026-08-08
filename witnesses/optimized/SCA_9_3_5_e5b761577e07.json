@@ -1,0 +1,76 @@
+{
+  "format": "scaforge-witness-v1",
+  "t": 3,
+  "k": 5,
+  "N": 9,
+  "rows": [
+    [
+      1,
+      2,
+      4,
+      3,
+      0
+    ],
+    [
+      4,
+      0,
+      2,
+      3,
+      1
+    ],
+    [
+      3,
+      1,
+      0,
+      4,
+      2
+    ],
+    [
+      2,
+      0,
+      4,
+      1,
+      3
+    ],
+    [
+      3,
+      2,
+      4,
+      1,
+      0
+    ],
+    [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      4,
+      0,
+      1,
+      3,
+      2
+    ],
+    [
+      3,
+      2,
+      0,
+      1,
+      4
+    ],
+    [
+      4,
+      1,
+      2,
+      0,
+      3
+    ]
+  ],
+  "metadata": {
+    "generated_by": "scaforge dashboard redundant-row optimizer",
+    "created_utc": "2026-08-08T14:10:01.725769+00:00",
+    "notes": "Removed original row indices [9, 10] from SCA(11; 3, 5)"
+  }
+}

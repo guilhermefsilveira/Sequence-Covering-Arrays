@@ -19,11 +19,11 @@ t,k,best_upper_bound,lower_bound,source_title,source_year,doi_or_url,verified_on
 4,4,24,24,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(4 4)=4!=24 exact; all permutations of 4 symbols
 4,5,24,24,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-02,known,SCAN(4 5)=4!=24 exact; Levenshtein proved SCAN(t t+1)=t! for all t
 4,6,24,24,Excess coverage arrays and Levenshtein's conjecture,2025,10.1007/s10623-025-01722-9,2026-08-03,known,SCAN(4 6)=24 exact; Mathon-Tran van Trung 24-row construction; sole known exception to Levenshtein conjecture (Gentle-Horsley-Wanless DCC 2025)
-4,7,36,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats pre-2022 benchmark of 38; LB=26 from Gentle-Horsley-Wanless DCC 2025 (10.1007/s10623-025-01722-9); novelty check vs Torres-Jimenez 2022 and Koelbing 2023 required
+4,7,34,26,SCAForge,2026,,2026-08-08,↓ New internal best,SCAForge destroy_repair 2026-08-08
 4,8,41,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats pre-2022 benchmark of 47; LB>=26 by monotonicity; novelty check vs Torres-Jimenez 2022 required
 4,9,46,26,SCAForge,2026,,2026-08-03,internal_best,SCAForge destroy_repair 2026-08-03; beats known 47 (subarray restriction from Torres-Jimenez 2022); novelty check required
 4,10,47,26,New upper bounds for sequence covering arrays using a 3-stage approach,2022,10.1016/j.eswa.2022.118022,2026-08-03,known,best known upper bound from Torres-Jimenez 2022; LB>=26 by monotonicity from SCAN(4 7)>=26
 5,6,120,120,Levenshtein — Perfect codes in the metric of deletions and insertions,1991,,2026-08-04,exact,SCAN(5 6)=5!=120 exact; Levenshtein proved SCAN(t t+1)=t! for all t
 5,6,125,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04
-5,7,181,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04
+5,7,178,,SCAForge,,,2026-08-08,↓ New internal best,SCAForge destroy_repair 2026-08-08
 5,8,233,,SCAForge,,,2026-08-04,internal_best,SCAForge destroy_repair 2026-08-04

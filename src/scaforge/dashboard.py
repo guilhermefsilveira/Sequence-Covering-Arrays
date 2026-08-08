@@ -8,21 +8,34 @@ or directly:
 """
 from __future__ import annotations
 
+import os
+import secrets
 import threading
 import time
+from itertools import combinations, islice
+from pathlib import Path
 from typing import Iterator
 
 import matplotlib
+
 matplotlib.use("Agg")
+import gradio as gr
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import gradio as gr
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _random_seed() -> int:
+    return secrets.randbelow(2**31)
+
+
+def _seed_for_run(current_seed: int, generate_fresh: bool) -> int:
+    return _random_seed() if generate_fresh else int(current_seed)
+
 
 def _build_analysis_plots(state, title_suffix: str = "") -> plt.Figure:
     from scaforge.analysis.structure import (
@@ -96,22 +109,54 @@ def run_construct(
 # Tab: Verify & Analyze
 # ---------------------------------------------------------------------------
 
-def run_verify(
-    witness_file, use_reference: bool
-) -> tuple[str, plt.Figure | None, pd.DataFrame | None]:
-    from scaforge.coverage import full_recompute
-    from scaforge.verifier_reference import verify_sca as ref_verify
-    from scaforge.verifier_fast import verify_sca_fast_full
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def get_saved_result_choices() -> list[tuple[str, str]]:
+    """Return saved SCAForge witnesses as (label, path) dropdown choices."""
     from scaforge.witness import Witness
 
-    if witness_file is None:
-        return "⚠️ Please upload a witness JSON file.", None, None
+    choices: list[tuple[str, str]] = []
+    for path in (_PROJECT_ROOT / "witnesses").glob("**/*.json"):
+        try:
+            witness = Witness.from_file(str(path))
+        except (OSError, ValueError):
+            continue
+        category = path.parent.name.replace("_", " ").title()
+        label = f"SCA({witness.N}; {witness.t}, {witness.k}) · {category} · {path.name}"
+        choices.append((label, str(path)))
+    return sorted(choices, key=lambda choice: choice[0])
+
+
+def refresh_saved_result_choices() -> gr.Dropdown:
+    return gr.Dropdown(choices=get_saved_result_choices())
+
+
+def run_verify(
+    saved_result: str | None, witness_file, use_reference: bool
+) -> tuple[str, plt.Figure | None, pd.DataFrame | None, dict | None]:
+    from scaforge.coverage import full_recompute
+    from scaforge.verifier_fast import verify_sca_fast_full
+    from scaforge.verifier_reference import verify_sca as ref_verify
+    from scaforge.witness import Witness
+
+    if witness_file is None and not saved_result:
+        return (
+            "⚠️ Choose a saved SCAForge result or upload a witness JSON file.",
+            None,
+            None,
+            None,
+        )
 
     try:
-        path = witness_file.name if hasattr(witness_file, "name") else str(witness_file)
+        path = (
+            witness_file.name if hasattr(witness_file, "name")
+            else str(witness_file) if witness_file is not None
+            else saved_result
+        )
         w = Witness.from_file(path)
     except Exception as exc:
-        return f"❌ Error loading witness: {exc}", None, None
+        return f"❌ Error loading witness: {exc}", None, None, None
 
     if use_reference:
         result = ref_verify(w.rows, w.t, w.k)
@@ -128,7 +173,7 @@ def run_verify(
     )
 
     if not result.is_valid:
-        return summary, None, None
+        return summary, None, None, w.to_dict()
 
     state = full_recompute(w.rows, w.t, w.k)
     fig = _build_analysis_plots(state, title_suffix=f" — SCA({w.N}; {w.t}, {w.k})")
@@ -139,7 +184,233 @@ def run_verify(
     )
     rows_df.index.name = "row"
 
-    return summary, fig, rows_df
+    return summary, fig, rows_df, w.to_dict()
+
+
+def _selected_table_row(evt: gr.SelectData) -> int:
+    return int(evt.index[0] if isinstance(evt.index, (tuple, list)) else evt.index)
+
+
+def _subsequence_coverage_count(rows: list[list[int]], sequence: tuple[int, ...]) -> int:
+    count = 0
+    for row in rows:
+        positions = {symbol: position for position, symbol in enumerate(row)}
+        if all(
+            positions[sequence[index]] < positions[sequence[index + 1]]
+            for index in range(len(sequence) - 1)
+        ):
+            count += 1
+    return count
+
+
+def get_row_subsequences(
+    witness_data: dict | None, evt: gr.SelectData
+) -> tuple[str, pd.DataFrame, int, str]:
+    """List every ordered t-subsequence covered by the selected witness row."""
+    if not witness_data:
+        return "_Verify a witness first._", pd.DataFrame(), 0, ""
+
+    row_index = _selected_table_row(evt)
+    row = witness_data["rows"][row_index]
+    rows = witness_data["rows"]
+    t = witness_data["t"]
+    records = []
+    for positions in combinations(range(len(row)), t):
+        sequence = tuple(row[position] for position in positions)
+        coverage_count = _subsequence_coverage_count(rows, sequence)
+        records.append(
+            {
+                "positions": " ".join(str(position) for position in positions),
+                f"ordered {t}-subsequence": " ".join(map(str, sequence)),
+                "covered by rows": coverage_count,
+                "unique to this row": "Yes" if coverage_count == 1 else "No",
+            }
+        )
+    unique_count = sum(record["covered by rows"] == 1 for record in records)
+    necessity = (
+        "**Necessary row:** removing it would uncover at least one subsequence."
+        if unique_count
+        else "**Redundant row:** it can be removed without losing SCA coverage."
+    )
+    detail = (
+        f"### Row {row_index}\n"
+        f"Permutation: `{' '.join(str(symbol) for symbol in row)}`  \n"
+        f"Covers **{len(records)}** ordered {t}-subsequences; "
+        f"**{unique_count}** are unique to this row.  \n"
+        f"{necessity} "
+        "Select one below to highlight it."
+    )
+    return detail, pd.DataFrame(records), row_index, ""
+
+
+def highlight_row_subsequence(
+    witness_data: dict | None, row_index: int, evt: gr.SelectData
+) -> str:
+    """Highlight one selected t-subsequence within its complete permutation row."""
+    if not witness_data:
+        return ""
+
+    row = witness_data["rows"][int(row_index)]
+    t = witness_data["t"]
+    subsequence_index = _selected_table_row(evt)
+    positions = next(islice(combinations(range(len(row)), t), subsequence_index, None))
+    highlighted_positions = set(positions)
+    sequence = tuple(row[position] for position in positions)
+    coverage_count = _subsequence_coverage_count(witness_data["rows"], sequence)
+    is_unique = coverage_count == 1
+    highlight_color = "#bbf7d0" if is_unique else "#fef08a"
+    symbols = "".join(
+        (
+            f'<mark style="padding: 0.35rem 0.5rem; border-radius: 4px; '
+            f'font-weight: 700; background: {highlight_color};">{symbol}</mark>'
+            if position in highlighted_positions
+            else f'<span style="padding: 0.35rem 0.5rem;">{symbol}</span>'
+        )
+        for position, symbol in enumerate(row)
+    )
+    return (
+        f'<p><strong>{"Unique to this row" if is_unique else f"Covered by {coverage_count} rows"}'
+        '</strong></p><div style="display: flex; gap: 0.25rem; align-items: center; '
+        f'font-size: 1.1rem; font-family: monospace;">{symbols}</div>'
+    )
+
+
+def _remove_redundant_rows(
+    rows: list[list[int]], t: int, k: int
+) -> tuple[object, list[int]]:
+    """Greedily remove zero-unique rows, rechecking after every deletion."""
+    from scaforge.coverage import full_recompute, remove_row, row_unique_coverage
+
+    state = full_recompute(rows, t, k)
+    if state.uncovered_count:
+        raise ValueError("The input is not a valid SCA.")
+
+    original_indices = list(range(state.N))
+    removed_indices: list[int] = []
+    while state.N > 1:
+        redundant_index = next(
+            (
+                row_index
+                for row_index in range(state.N)
+                if row_unique_coverage(state, row_index) == 0
+            ),
+            None,
+        )
+        if redundant_index is None:
+            break
+        removed_indices.append(original_indices.pop(redundant_index))
+        state = remove_row(state, redundant_index)
+    return state, removed_indices
+
+
+def optimize_verified_witness(
+    witness_data: dict | None,
+) -> tuple[str, str | None, gr.Dropdown]:
+    """Remove provably redundant rows and save a separately verified witness."""
+    from scaforge.verifier_fast import verify_sca_fast_full
+    from scaforge.verifier_reference import verify_sca as ref_verify
+    from scaforge.witness import Witness, make_witness
+
+    if not witness_data:
+        return "⚠️ Verify a witness first.", None, refresh_saved_result_choices()
+
+    witness = Witness.from_dict(witness_data)
+    try:
+        reduced, removed_indices = _remove_redundant_rows(
+            witness.rows, witness.t, witness.k
+        )
+    except ValueError as exc:
+        return f"❌ {exc}", None, refresh_saved_result_choices()
+
+    if not removed_indices:
+        return (
+            "No directly redundant rows were found. This SCA is row-irredundant.",
+            None,
+            refresh_saved_result_choices(),
+        )
+
+    rows = reduced.rows.tolist()
+    fast_result = verify_sca_fast_full(rows, witness.t, witness.k)
+    reference_result = ref_verify(rows, witness.t, witness.k)
+    if not fast_result.is_valid or not reference_result.is_valid:
+        return (
+            "❌ Reduced rows failed independent verification; nothing was saved.",
+            None,
+            refresh_saved_result_choices(),
+        )
+
+    optimized = make_witness(
+        reduced.rows,
+        witness.t,
+        witness.k,
+        generated_by="scaforge dashboard redundant-row optimizer",
+        notes=(
+            f"Removed original row indices {removed_indices} from "
+            f"SCA({witness.N}; {witness.t}, {witness.k})"
+        ),
+    )
+    output_dir = _PROJECT_ROOT / "witnesses" / "optimized"
+    output_path = output_dir / (
+        f"SCA_{optimized.N}_{optimized.t}_{optimized.k}_"
+        f"{optimized.canonical_hash()[:12]}.json"
+    )
+    if not output_path.exists():
+        optimized.save(str(output_path))
+
+    summary = (
+        f"✅ Removed **{len(removed_indices)}** redundant row(s): "
+        f"`{removed_indices}`.  \n"
+        f"Saved independently verified **SCA({optimized.N}; {optimized.t}, "
+        f"{optimized.k})** without modifying the original."
+    )
+    return summary, str(output_path), refresh_saved_result_choices()
+
+
+def scan_saved_optimization_opportunities(
+) -> Iterator[tuple[str, pd.DataFrame]]:
+    """Scan distinct saved witnesses for guaranteed redundant-row removals."""
+    from scaforge.witness import Witness
+
+    choices = get_saved_result_choices()
+    seen_hashes: set[str] = set()
+    opportunities: list[dict] = []
+    scanned = 0
+    for _, path_string in choices:
+        witness = Witness.from_file(path_string)
+        witness_hash = witness.canonical_hash()
+        if witness_hash in seen_hashes:
+            continue
+        seen_hashes.add(witness_hash)
+        scanned += 1
+        try:
+            reduced, removed_indices = _remove_redundant_rows(
+                witness.rows, witness.t, witness.k
+            )
+        except ValueError:
+            continue
+        if removed_indices:
+            opportunities.append(
+                {
+                    "source": Path(path_string).name,
+                    "t": witness.t,
+                    "k": witness.k,
+                    "current N": witness.N,
+                    "reduced N": reduced.N,
+                    "removable rows": len(removed_indices),
+                }
+            )
+        if scanned % 25 == 0:
+            yield (
+                f"Scanned {scanned} distinct SCAs; found "
+                f"{len(opportunities)} opportunities...",
+                pd.DataFrame(opportunities),
+            )
+
+    yield (
+        f"✅ Scanned {scanned} distinct SCAs and found "
+        f"{len(opportunities)} guaranteed optimization opportunities.",
+        pd.DataFrame(opportunities),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +545,7 @@ def run_auto_streaming(
     t_min: int, t_max: int,
     k_min: int, k_max: int,
     strategy: str,
+    workers: int,
     seed: int,
 ) -> Iterator[tuple[str, pd.DataFrame]]:
     from scaforge.agent.auto_scheduler import run_auto
@@ -291,6 +563,7 @@ def run_auto_streaming(
             t_min=int(t_min), t_max=int(t_max),
             k_min=int(k_min), k_max=int(k_max),
             strategy=strategy,
+            workers=int(workers),
             base_seed=int(seed),
             on_event=on_event,
         )
@@ -498,7 +771,13 @@ def build_app() -> gr.Blocks:
                         c_budget = gr.Slider(
                             1, 120, value=10, step=1, label="SA budget (seconds)"
                         )
-                        c_seed = gr.Number(value=42, label="Random seed", precision=0)
+                        c_seed = gr.Number(
+                            value=_random_seed(), label="Random seed", precision=0
+                        )
+                        c_random_seed = gr.Checkbox(
+                            value=True,
+                            label="Generate a fresh seed for every run",
+                        )
                         c_btn = gr.Button("Construct", variant="primary")
                     with gr.Column(scale=3):
                         c_summary = gr.Markdown()
@@ -506,6 +785,10 @@ def build_app() -> gr.Blocks:
                         c_rows = gr.Dataframe(label="Constructed permutations")
 
                 c_btn.click(
+                    _seed_for_run,
+                    inputs=[c_seed, c_random_seed],
+                    outputs=c_seed,
+                ).then(
                     run_construct,
                     inputs=[c_t, c_k, c_N, c_algo, c_budget, c_seed],
                     outputs=[c_summary, c_plot, c_rows],
@@ -514,27 +797,88 @@ def build_app() -> gr.Blocks:
             # ── Verify ────────────────────────────────────────────────────
             with gr.Tab("🔍 Verify"):
                 gr.Markdown(
-                    "Upload a witness `.json` file to verify correctness "
-                    "and inspect structural statistics."
+                    "Choose a saved SCAForge result or upload a witness `.json` file "
+                    "to verify correctness and inspect structural statistics."
                 )
                 with gr.Row():
                     with gr.Column(scale=1, min_width=260):
+                        v_result = gr.Dropdown(
+                            choices=get_saved_result_choices(),
+                            label="Saved SCAForge result",
+                            filterable=True,
+                        )
+                        v_refresh = gr.Button("↺ Refresh results", variant="secondary")
                         v_file = gr.File(
-                            label="Witness JSON", file_types=[".json"]
+                            label="Or upload witness JSON", file_types=[".json"]
                         )
                         v_ref = gr.Checkbox(
                             label="Use reference verifier (authoritative, slower)"
                         )
                         v_btn = gr.Button("Verify & Analyse", variant="primary")
+                        v_optimize_btn = gr.Button(
+                            "Remove all redundant rows", variant="secondary"
+                        )
+                        v_scan_btn = gr.Button(
+                            "Scan all saved SCAs for opportunities",
+                            variant="secondary",
+                        )
+                        v_optimize_status = gr.Markdown()
+                        v_optimized_file = gr.File(
+                            label="Optimized verified witness",
+                            interactive=False,
+                        )
                     with gr.Column(scale=3):
                         v_summary = gr.Markdown()
                         v_plot = gr.Plot(label="Analysis plots")
-                        v_rows = gr.Dataframe(label="Permutation rows")
+                        v_rows = gr.Dataframe(
+                            label="Permutation rows — select a row to inspect",
+                            interactive=False,
+                        )
+                        v_row_detail = gr.Markdown(
+                            "_Select a permutation row to see its covered t-subsequences._"
+                        )
+                        v_subsequences = gr.Dataframe(
+                            label="Covered ordered t-subsequences",
+                            interactive=False,
+                        )
+                        v_highlighted = gr.HTML()
+                        v_scan_status = gr.Markdown()
+                        v_scan_results = gr.Dataframe(
+                            label="Optimization opportunities",
+                            interactive=False,
+                        )
+                        v_witness_state = gr.State()
+                        v_selected_row = gr.State(0)
 
+                    v_refresh.click(refresh_saved_result_choices, outputs=v_result)
                 v_btn.click(
                     run_verify,
-                    inputs=[v_file, v_ref],
-                    outputs=[v_summary, v_plot, v_rows],
+                    inputs=[v_result, v_file, v_ref],
+                    outputs=[v_summary, v_plot, v_rows, v_witness_state],
+                )
+                v_rows.select(
+                    get_row_subsequences,
+                    inputs=[v_witness_state],
+                    outputs=[
+                        v_row_detail,
+                        v_subsequences,
+                        v_selected_row,
+                        v_highlighted,
+                    ],
+                )
+                v_subsequences.select(
+                    highlight_row_subsequence,
+                    inputs=[v_witness_state, v_selected_row],
+                    outputs=v_highlighted,
+                )
+                v_optimize_btn.click(
+                    optimize_verified_witness,
+                    inputs=v_witness_state,
+                    outputs=[v_optimize_status, v_optimized_file, v_result],
+                )
+                v_scan_btn.click(
+                    scan_saved_optimization_opportunities,
+                    outputs=[v_scan_status, v_scan_results],
                 )
 
             # ── Auto Search ───────────────────────────────────────────────
@@ -565,7 +909,20 @@ def build_app() -> gr.Blocks:
                                 "priority = more time for harder pairs"
                             ),
                         )
-                        a_seed = gr.Number(value=42, label="Random seed", precision=0)
+                        a_workers = gr.Slider(
+                            1,
+                            os.cpu_count() or 1,
+                            value=os.cpu_count() or 1,
+                            step=1,
+                            label="CPU workers",
+                        )
+                        a_seed = gr.Number(
+                            value=_random_seed(), label="Random seed", precision=0
+                        )
+                        a_random_seed = gr.Checkbox(
+                            value=True,
+                            label="Generate a fresh seed for every run",
+                        )
                         a_suggest_btn = gr.Button("🎯 Suggest promising parameters", variant="secondary")
                         a_btn = gr.Button("▶ Start search", variant="primary")
                     with gr.Column(scale=3):
@@ -581,8 +938,15 @@ def build_app() -> gr.Blocks:
                         )
 
                 a_btn.click(
+                    _seed_for_run,
+                    inputs=[a_seed, a_random_seed],
+                    outputs=a_seed,
+                ).then(
                     run_auto_streaming,
-                    inputs=[a_budget, a_t_min, a_t_max, a_k_min, a_k_max, a_strategy, a_seed],
+                    inputs=[
+                        a_budget, a_t_min, a_t_max, a_k_min, a_k_max,
+                        a_strategy, a_workers, a_seed,
+                    ],
                     outputs=[a_log, a_results],
                 )
                 a_suggest_btn.click(
@@ -653,7 +1017,13 @@ def build_app() -> gr.Blocks:
                             label="Algorithms to compare",
                         )
                         bm_budget = gr.Slider(1, 60, value=5, step=1, label="Budget per run (seconds)")
-                        bm_seed = gr.Number(value=42, label="Random seed", precision=0)
+                        bm_seed = gr.Number(
+                            value=_random_seed(), label="Random seed", precision=0
+                        )
+                        bm_random_seed = gr.Checkbox(
+                            value=True,
+                            label="Generate a fresh seed for every run",
+                        )
                         bm_btn = gr.Button("▶ Run benchmark", variant="primary")
                     with gr.Column(scale=3):
                         bm_log = gr.Textbox(label="Progress", lines=8, interactive=False, autoscroll=True)
@@ -713,6 +1083,10 @@ def build_app() -> gr.Blocks:
                     yield "\n".join(log_lines), pd.DataFrame(rows_data)
 
                 bm_btn.click(
+                    _seed_for_run,
+                    inputs=[bm_seed, bm_random_seed],
+                    outputs=bm_seed,
+                ).then(
                     run_benchmark,
                     inputs=[bm_t, bm_k_min, bm_k_max, bm_N_mode, bm_N_fixed,
                             bm_algos, bm_budget, bm_seed],

@@ -360,6 +360,7 @@ def search(config_file: str, output: str | None) -> None:
     import yaml
     from .model import SearchConfig
     from .search.greedy import greedy_construct
+    from .search.portfolio import portfolio_search
     from .search.simulated_annealing import simulated_annealing
     from .verifier_fast import verify_sca_fast
     from .witness import make_witness
@@ -368,15 +369,33 @@ def search(config_file: str, output: str | None) -> None:
         cfg_dict = yaml.safe_load(f)
 
     cfg = SearchConfig(**{k: v for k, v in cfg_dict.items() if k in SearchConfig.__dataclass_fields__})
+    if cfg.workers < 1:
+        raise click.ClickException("workers must be at least 1")
 
-    rng = np.random.default_rng(cfg.seed)
     t0 = time.perf_counter()
 
-    init = greedy_construct(cfg.t, cfg.k, cfg.N, rng, num_candidates=cfg.num_greedy_candidates)
-    state = simulated_annealing(
-        init, budget_seconds=cfg.budget_seconds,
-        T_init=cfg.T_init, cooling_rate=cfg.cooling_rate, seed=cfg.seed,
-    )
+    if cfg.workers > 1:
+        state = portfolio_search(
+            cfg.t,
+            cfg.k,
+            cfg.N,
+            budget_seconds=cfg.budget_seconds,
+            workers=cfg.workers,
+            base_seed=cfg.seed,
+            num_greedy_candidates=cfg.num_greedy_candidates,
+            T_init=cfg.T_init,
+            cooling_rate=cfg.cooling_rate,
+        )
+    else:
+        rng = np.random.default_rng(cfg.seed)
+        init = greedy_construct(
+            cfg.t, cfg.k, cfg.N, rng,
+            num_candidates=cfg.num_greedy_candidates,
+        )
+        state = simulated_annealing(
+            init, budget_seconds=cfg.budget_seconds,
+            T_init=cfg.T_init, cooling_rate=cfg.cooling_rate, seed=cfg.seed,
+        )
 
     elapsed = time.perf_counter() - t0
     result = verify_sca_fast(state.rows.tolist(), cfg.t, cfg.k)
@@ -399,7 +418,7 @@ def search(config_file: str, output: str | None) -> None:
 @click.option("--t", "t_val", required=True, type=int)
 @click.option("--k", "k_val", required=True, type=int)
 @click.option("--start-N", "start_n", required=True, type=int)
-@click.option("--workers", default=1, show_default=True, type=int)
+@click.option("--workers", default=1, show_default=True, type=click.IntRange(min=1))
 @click.option("--budget", default=300.0, show_default=True, type=float,
               help="Budget per N-value in seconds")
 @click.option("--seed", default=42, show_default=True, type=int)
@@ -424,12 +443,15 @@ def campaign(t_val: int, k_val: int, start_n: int, workers: int, budget: float, 
               type=click.Choice(["breadth", "depth", "priority"]),
               help="breadth=equal time per pair, depth=full budget per pair, "
                    "priority=more time for harder pairs.")
+@click.option("--workers", default=1, show_default=True, type=click.IntRange(min=1),
+              help="Independent worker processes per search task.")
 @click.option("--seed", default=42, show_default=True, type=int)
 def auto(
     budget_minutes: float,
     t_min: int, t_max: int,
     k_min: int, k_max: int,
     strategy: str,
+    workers: int,
     seed: int,
 ) -> None:
     """Run a self-scheduling experiment session within a time budget.
@@ -446,6 +468,7 @@ def auto(
         t_min=t_min, t_max=t_max,
         k_min=k_min, k_max=k_max,
         strategy=strategy,
+        workers=workers,
         base_seed=seed,
         on_event=_print,
     )
