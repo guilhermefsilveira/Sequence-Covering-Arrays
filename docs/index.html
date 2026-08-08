@@ -36,6 +36,10 @@
     .status-known { color: #000080; }
     .status-best  { color: #cc6600; }
     .status-other { color: #333; }
+    tr.lb-summary { cursor: pointer; }
+    tr.lb-summary .lb-toggle { display: inline-block; width: 1em; font-family: monospace; color: #000080; }
+    tr.lb-detail td { background-color: #f8f8fc !important; color: #444; font-size: 12px; }
+    tr.lb-detail td:first-child { padding-left: 20px; }
     .bio-box { border: 2px solid #000080; padding: 10px 14px; background-color: #f0f0f8; margin-top: 10px; font-size: 13px; }
     .footer-rule { border: none; border-top: 3px double #000080; margin: 16px 0 6px; }
     .footer { text-align: center; font-size: 12px; color: #333; }
@@ -205,13 +209,33 @@ const PAL = ['#000080','#8b0000','#006600','#4b0082','#8b4500'];
       tbody.appendChild(tr);
     });
 
-    const best = {};
-    lb.forEach(r => { const k = r.t+','+r.k; if (!best[k]||+r.N<+best[k].N) best[k]=r; });
+    const groups = {};
+    lb.forEach(r => { const k = r.t+','+r.k; (groups[k] = groups[k] || []).push(r); });
     const lbBody = document.getElementById('lbBody');
-    Object.values(best).sort((a,b)=>+a.t-+b.t||+a.k-+b.k).forEach(r => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = '<td>'+r.t+'</td><td>'+r.k+'</td><td><strong>'+r.N+'</strong></td><td>'+(r.algorithm||'\u2014')+'</td><td>'+(r.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(r.timestamp_utc||'').slice(0,10)+'</td>';
-      lbBody.appendChild(tr);
+    Object.keys(groups).sort((a,b)=>{ const [at,ak]=a.split(',').map(Number), [bt,bk]=b.split(',').map(Number); return at-bt||ak-bk; }).forEach(key => {
+      const rows = groups[key].slice().sort((a,b)=>+a.N-+b.N);
+      const best = rows[0];
+
+      const summary = document.createElement('tr');
+      summary.className = 'lb-summary';
+      summary.innerHTML = '<td><span class="lb-toggle">&#9656;</span>'+best.t+'</td><td>'+best.k+'</td><td><strong>'+best.N+'</strong></td><td>'+(best.algorithm||'\u2014')+'</td><td>'+(best.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(best.timestamp_utc||'').slice(0,10)+
+        ' '+(rows.length>1 ? '<span style="color:#888;font-size:11px">('+rows.length+' runs)</span>' : '')+'</td>';
+      lbBody.appendChild(summary);
+
+      const detailRows = rows.map(r => {
+        const tr = document.createElement('tr');
+        tr.className = 'lb-detail';
+        tr.style.display = 'none';
+        tr.innerHTML = '<td></td><td></td><td>'+r.N+'</td><td>'+(r.algorithm||'\u2014')+' <span style="color:#888">(seed '+(r.seed||'\u2014')+')</span></td><td>'+(r.verified==='true'?'&#10003; yes':'\u2014')+'</td><td>'+(r.timestamp_utc||'').slice(0,10)+'</td>';
+        lbBody.appendChild(tr);
+        return tr;
+      });
+
+      summary.addEventListener('click', () => {
+        const expanded = detailRows[0].style.display !== 'none';
+        detailRows.forEach(tr => { tr.style.display = expanded ? 'none' : 'table-row'; });
+        summary.querySelector('.lb-toggle').innerHTML = expanded ? '&#9656;' : '&#9662;';
+      });
     });
 
     const tVals = [...new Set(bounds.map(r=>+r.t))].sort((a,b)=>a-b);
